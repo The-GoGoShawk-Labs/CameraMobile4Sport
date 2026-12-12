@@ -274,12 +274,12 @@ class ScoreboardOverlay extends StatelessWidget {
     final teamACode = session.teamAShortCode;
     final teamBCode = session.teamBShortCode;
 
-    // Sztywna, zwarta siatka (rigid column widths: 28 + 5 + 85 + 44 + 58 = 220 dp)
+    // Sztywna, zwarta siatka (rigid column widths: 28 + 5 + 83 + 44 + 60 = 220 dp)
     final wLeague = 28.0 * scale;
     final wStrip = 5.0 * scale;
-    final wTla = 85.0 * scale;
+    final wTla = 83.0 * scale;
     final wSets = 44.0 * scale;
-    final wPts = 58.0 * scale;
+    final wPts = 60.0 * scale;
     final totalWidth = wLeague + wStrip + wTla + wSets + wPts; // 220.0 * scale
     final rowHeight = 27.0 * scale;
     final bannerHeight = 21.0 * scale;
@@ -342,172 +342,28 @@ class ScoreboardOverlay extends StatelessWidget {
                     child: Column(
                       children: [
                         // WIERSZ 1 - GOSPODARZ
-                        SizedBox(
+                        _buildBroadcastCompactRow(
                           height: rowHeight,
-                          child: Row(
-                            children: [
-                              // Pasek koloru drużyny A
-                              Container(
-                                width: wStrip,
-                                color: session.teamAColor,
-                              ),
-                              // Trzyliterowy kod drużyny A (TLA)
-                              Container(
-                                width: wTla,
-                                color: Colors.white,
-                                padding: EdgeInsets.symmetric(horizontal: 2.0 * scale),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  teamACode,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.clip,
-                                  style: TextStyle(
-                                    fontFamily: 'Roboto',
-                                    fontSize: 15.0 * scale,
-                                    fontWeight: FontWeight.w800,
-                                    color: const Color(0xFF0F172A),
-                                    height: 1.1,
-                                    letterSpacing: 0.5,
-                                  ),
-                                ),
-                              ),
-                              // Wygrane sety gospodarzy (#1A1E2E)
-                              Container(
-                                width: wSets,
-                                color: const Color(0xFF1A1E2E),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  '${session.setsA}',
-                                  style: TextStyle(
-                                    fontFamily: 'Roboto',
-                                    fontSize: 15.0 * scale,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white,
-                                    height: 1.1,
-                                  ),
-                                ),
-                              ),
-                              // Punkty w secie gospodarzy (#E6007E) + zwarty wskaźnik zagrywki
-                              Container(
-                                width: wPts,
-                                color: const Color(0xFFE6007E),
-                                alignment: Alignment.center,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    Text(
-                                      '${session.currentSetPointsA}',
-                                      style: TextStyle(
-                                        fontFamily: 'Roboto',
-                                        fontSize: 18.0 * scale,
-                                        fontWeight: FontWeight.w800,
-                                        color: Colors.white,
-                                        height: 1.1,
-                                      ),
-                                    ),
-                                    if (isServingA)
-                                      Positioned(
-                                        right: 3.0 * scale,
-                                        child: Container(
-                                          width: 4.5 * scale,
-                                          height: 4.5 * scale,
-                                          decoration: const BoxDecoration(
-                                            color: Colors.white,
-                                            shape: BoxShape.circle,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
+                          teamColor: session.teamAColor,
+                          teamCode: teamACode,
+                          setsWon: session.setsA,
+                          points: session.currentSetPointsA,
+                          isServing: isServingA,
+                          scale: scale,
                         ),
 
                         // Poziomy separator
                         Container(height: 1.0 * scale, color: const Color(0xFF334155)),
 
                         // WIERSZ 2 - GOŚĆ
-                        SizedBox(
+                        _buildBroadcastCompactRow(
                           height: rowHeight - (1.0 * scale),
-                          child: Row(
-                            children: [
-                              // Pasek koloru drużyny B
-                              Container(
-                                width: wStrip,
-                                color: session.teamBColor,
-                              ),
-                              // Trzyliterowy kod drużyny B (TLA)
-                              Container(
-                                width: wTla,
-                                color: Colors.white,
-                                padding: EdgeInsets.symmetric(horizontal: 2.0 * scale),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  teamBCode,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.clip,
-                                  style: TextStyle(
-                                    fontFamily: 'Roboto',
-                                    fontSize: 15.0 * scale,
-                                    fontWeight: FontWeight.w800,
-                                    color: const Color(0xFF0F172A),
-                                    height: 1.1,
-                                    letterSpacing: 0.5,
-                                  ),
-                                ),
-                              ),
-                              // Wygrane sety gości (#1A1E2E)
-                              Container(
-                                width: wSets,
-                                color: const Color(0xFF1A1E2E),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  '${session.setsB}',
-                                  style: TextStyle(
-                                    fontFamily: 'Roboto',
-                                    fontSize: 15.0 * scale,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white,
-                                    height: 1.1,
-                                  ),
-                                ),
-                              ),
-                              // Punkty w secie gości (#E6007E) + zwarty wskaźnik zagrywki
-                              Container(
-                                width: wPts,
-                                color: const Color(0xFFE6007E),
-                                alignment: Alignment.center,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    Text(
-                                      '${session.currentSetPointsB}',
-                                      style: TextStyle(
-                                        fontFamily: 'Roboto',
-                                        fontSize: 18.0 * scale,
-                                        fontWeight: FontWeight.w800,
-                                        color: Colors.white,
-                                        height: 1.1,
-                                      ),
-                                    ),
-                                    if (isServingB)
-                                      Positioned(
-                                        right: 3.0 * scale,
-                                        child: Container(
-                                          width: 4.5 * scale,
-                                          height: 4.5 * scale,
-                                          decoration: const BoxDecoration(
-                                            color: Colors.white,
-                                            shape: BoxShape.circle,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
+                          teamColor: session.teamBColor,
+                          teamCode: teamBCode,
+                          setsWon: session.setsB,
+                          points: session.currentSetPointsB,
+                          isServing: isServingB,
+                          scale: scale,
                         ),
                       ],
                     ),
@@ -571,6 +427,109 @@ class ScoreboardOverlay extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildBroadcastCompactRow({
+    required double height,
+    required Color teamColor,
+    required String teamCode,
+    required int setsWon,
+    required int points,
+    required bool isServing,
+    required double scale,
+  }) {
+    final wStrip = 5.0 * scale;
+    final wTla = 83.0 * scale;
+    final wSets = 44.0 * scale;
+    final wPts = 60.0 * scale;
+
+    return SizedBox(
+      height: height,
+      child: Row(
+        children: [
+          Container(width: wStrip, color: teamColor),
+          Container(
+            width: wTla,
+            color: Colors.white,
+            padding: EdgeInsets.symmetric(horizontal: 2.0 * scale),
+            alignment: Alignment.center,
+            child: Text(
+              teamCode,
+              maxLines: 1,
+              overflow: TextOverflow.clip,
+              style: TextStyle(
+                fontFamily: 'Roboto',
+                fontSize: 15.0 * scale,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF0F172A),
+                height: 1.1,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+          Container(
+            width: wSets,
+            color: const Color(0xFF1A1E2E),
+            alignment: Alignment.center,
+            child: Text(
+              '$setsWon',
+              style: TextStyle(
+                fontFamily: 'Roboto',
+                fontSize: 15.0 * scale,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+                height: 1.1,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          Container(
+            width: wPts,
+            color: const Color(0xFFE6007E),
+            child: Stack(
+              fit: StackFit.expand,
+              alignment: Alignment.center,
+              children: [
+                Center(
+                  child: Padding(
+                    // Stałe odsunięcie dla obu wierszy — cyfry zawsze wyrównane w pionie
+                    padding: EdgeInsets.only(right: 14.0 * scale),
+                    child: _AnimatedScoreDigit(
+                      score: points,
+                      color: Colors.white,
+                      fontSize: 18.0 * scale,
+                      animate: animate,
+                    ),
+                  ),
+                ),
+                if (isServing)
+                  Positioned(
+                    right: 6.0 * scale,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(
+                      child: Container(
+                        width: 8.0 * scale,
+                        height: 8.0 * scale,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.28),
+                              blurRadius: 2.5 * scale,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -691,8 +650,8 @@ class ScoreboardOverlay extends StatelessWidget {
                   ),
                 ),
                 if (showServeIndicator && isServing) ...[
-                  SizedBox(width: 5.0 * scale),
-                  _buildServeBallIndicator(teamColor, size: 7.0 * scale),
+                  SizedBox(width: 6.0 * scale),
+                  _buildServeBallIndicator(teamColor, size: 9.5 * scale, borderScale: scale),
                 ],
               ],
             ),
@@ -737,6 +696,7 @@ class ScoreboardOverlay extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                       color: Colors.white,
                       height: 1.0,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
@@ -994,127 +954,31 @@ class ScoreboardOverlay extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        session.teamA.toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13.0 * scale,
-                          fontWeight: FontWeight.w800,
-                          height: 1.15,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    if (isServingA) ...[
-                      SizedBox(width: 4.0 * scale),
-                      _buildServeBallIndicator(session.teamAColor, size: 7.0 * scale),
-                    ],
-                  ],
-                ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 5.0 * scale, vertical: 1.0 * scale),
-                    decoration: BoxDecoration(
-                      color: const Color(0x3300E5FF),
-                      borderRadius: BorderRadius.circular(3.0 * scale),
-                    ),
-                    child: Text(
-                      '${session.setsA}',
-                      style: TextStyle(
-                        fontSize: 10.0 * scale,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.cyanAccent,
-                        height: 1.1,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: 6.0 * scale),
-                  Text(
-                    '${session.currentSetPointsA}',
-                    style: TextStyle(
-                      fontSize: 17.0 * scale,
-                      fontWeight: FontWeight.w800,
-                      height: 1.1,
-                      color: session.teamAColor,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+          Expanded(
+            child: _buildCompactThemeTeamRow(
+              teamName: session.teamA,
+              teamColor: session.teamAColor,
+              setsWon: session.setsA,
+              points: session.currentSetPointsA,
+              isServing: isServingA,
+              scale: scale,
+              setsBadgeBg: const Color(0x3300E5FF),
+              setsTextColor: AppTheme.cyanAccent,
+              pointsTextColor: session.teamAColor,
+            ),
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        session.teamB.toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13.0 * scale,
-                          fontWeight: FontWeight.w800,
-                          height: 1.15,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    if (isServingB) ...[
-                      SizedBox(width: 4.0 * scale),
-                      _buildServeBallIndicator(session.teamBColor, size: 7.0 * scale),
-                    ],
-                  ],
-                ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 5.0 * scale, vertical: 1.0 * scale),
-                    decoration: BoxDecoration(
-                      color: const Color(0x3300E5FF),
-                      borderRadius: BorderRadius.circular(3.0 * scale),
-                    ),
-                    child: Text(
-                      '${session.setsB}',
-                      style: TextStyle(
-                        fontSize: 10.0 * scale,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.cyanAccent,
-                        height: 1.1,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: 6.0 * scale),
-                  Text(
-                    '${session.currentSetPointsB}',
-                    style: TextStyle(
-                      fontSize: 17.0 * scale,
-                      fontWeight: FontWeight.w800,
-                      height: 1.1,
-                      color: session.teamBColor,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+          Expanded(
+            child: _buildCompactThemeTeamRow(
+              teamName: session.teamB,
+              teamColor: session.teamBColor,
+              setsWon: session.setsB,
+              points: session.currentSetPointsB,
+              isServing: isServingB,
+              scale: scale,
+              setsBadgeBg: const Color(0x3300E5FF),
+              setsTextColor: AppTheme.cyanAccent,
+              pointsTextColor: session.teamBColor,
+            ),
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1174,127 +1038,31 @@ class ScoreboardOverlay extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        session.teamA.toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13.0 * scale,
-                          fontWeight: FontWeight.w800,
-                          height: 1.15,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    if (isServingA) ...[
-                      SizedBox(width: 4.0 * scale),
-                      _buildServeBallIndicator(session.teamAColor, size: 7.0 * scale),
-                    ],
-                  ],
-                ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 5.0 * scale, vertical: 1.0 * scale),
-                    decoration: BoxDecoration(
-                      color: Colors.white12,
-                      borderRadius: BorderRadius.circular(3.0 * scale),
-                    ),
-                    child: Text(
-                      '${session.setsA}',
-                      style: TextStyle(
-                        fontSize: 10.0 * scale,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white70,
-                        height: 1.1,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: 6.0 * scale),
-                  Text(
-                    '${session.currentSetPointsA}',
-                    style: TextStyle(
-                      fontSize: 17.0 * scale,
-                      fontWeight: FontWeight.w800,
-                      height: 1.1,
-                      color: Colors.white,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+          Expanded(
+            child: _buildCompactThemeTeamRow(
+              teamName: session.teamA,
+              teamColor: session.teamAColor,
+              setsWon: session.setsA,
+              points: session.currentSetPointsA,
+              isServing: isServingA,
+              scale: scale,
+              setsBadgeBg: Colors.white12,
+              setsTextColor: Colors.white70,
+              pointsTextColor: Colors.white,
+            ),
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        session.teamB.toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13.0 * scale,
-                          fontWeight: FontWeight.w800,
-                          height: 1.15,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    if (isServingB) ...[
-                      SizedBox(width: 4.0 * scale),
-                      _buildServeBallIndicator(session.teamBColor, size: 7.0 * scale),
-                    ],
-                  ],
-                ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 5.0 * scale, vertical: 1.0 * scale),
-                    decoration: BoxDecoration(
-                      color: Colors.white12,
-                      borderRadius: BorderRadius.circular(3.0 * scale),
-                    ),
-                    child: Text(
-                      '${session.setsB}',
-                      style: TextStyle(
-                        fontSize: 10.0 * scale,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white70,
-                        height: 1.1,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: 6.0 * scale),
-                  Text(
-                    '${session.currentSetPointsB}',
-                    style: TextStyle(
-                      fontSize: 17.0 * scale,
-                      fontWeight: FontWeight.w800,
-                      height: 1.1,
-                      color: Colors.white,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+          Expanded(
+            child: _buildCompactThemeTeamRow(
+              teamName: session.teamB,
+              teamColor: session.teamBColor,
+              setsWon: session.setsB,
+              points: session.currentSetPointsB,
+              isServing: isServingB,
+              scale: scale,
+              setsBadgeBg: Colors.white12,
+              setsTextColor: Colors.white70,
+              pointsTextColor: Colors.white,
+            ),
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1354,127 +1122,31 @@ class ScoreboardOverlay extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        session.teamA.toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13.0 * scale,
-                          fontWeight: FontWeight.w800,
-                          height: 1.15,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    if (isServingA) ...[
-                      SizedBox(width: 4.0 * scale),
-                      _buildServeBallIndicator(session.teamAColor, size: 7.0 * scale),
-                    ],
-                  ],
-                ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 5.0 * scale, vertical: 1.0 * scale),
-                    decoration: BoxDecoration(
-                      color: const Color(0x33FACC15),
-                      borderRadius: BorderRadius.circular(3.0 * scale),
-                    ),
-                    child: Text(
-                      '${session.setsA}',
-                      style: TextStyle(
-                        fontSize: 10.0 * scale,
-                        fontWeight: FontWeight.w800,
-                        color: const Color(0xFFFACC15),
-                        height: 1.1,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: 6.0 * scale),
-                  Text(
-                    '${session.currentSetPointsA}',
-                    style: TextStyle(
-                      fontSize: 17.0 * scale,
-                      fontWeight: FontWeight.w800,
-                      height: 1.1,
-                      color: const Color(0xFFFACC15),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+          Expanded(
+            child: _buildCompactThemeTeamRow(
+              teamName: session.teamA,
+              teamColor: session.teamAColor,
+              setsWon: session.setsA,
+              points: session.currentSetPointsA,
+              isServing: isServingA,
+              scale: scale,
+              setsBadgeBg: const Color(0x33FACC15),
+              setsTextColor: const Color(0xFFFACC15),
+              pointsTextColor: const Color(0xFFFACC15),
+            ),
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        session.teamB.toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13.0 * scale,
-                          fontWeight: FontWeight.w800,
-                          height: 1.15,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    if (isServingB) ...[
-                      SizedBox(width: 4.0 * scale),
-                      _buildServeBallIndicator(session.teamBColor, size: 7.0 * scale),
-                    ],
-                  ],
-                ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 5.0 * scale, vertical: 1.0 * scale),
-                    decoration: BoxDecoration(
-                      color: const Color(0x33FACC15),
-                      borderRadius: BorderRadius.circular(3.0 * scale),
-                    ),
-                    child: Text(
-                      '${session.setsB}',
-                      style: TextStyle(
-                        fontSize: 10.0 * scale,
-                        fontWeight: FontWeight.w800,
-                        color: const Color(0xFFFACC15),
-                        height: 1.1,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: 6.0 * scale),
-                  Text(
-                    '${session.currentSetPointsB}',
-                    style: TextStyle(
-                      fontSize: 17.0 * scale,
-                      fontWeight: FontWeight.w800,
-                      height: 1.1,
-                      color: const Color(0xFFFACC15),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+          Expanded(
+            child: _buildCompactThemeTeamRow(
+              teamName: session.teamB,
+              teamColor: session.teamBColor,
+              setsWon: session.setsB,
+              points: session.currentSetPointsB,
+              isServing: isServingB,
+              scale: scale,
+              setsBadgeBg: const Color(0x33FACC15),
+              setsTextColor: const Color(0xFFFACC15),
+              pointsTextColor: const Color(0xFFFACC15),
+            ),
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1515,19 +1187,116 @@ class ScoreboardOverlay extends StatelessWidget {
   // ===========================================================================
   // POMOCNICZE WIDGETY
   // ===========================================================================
-  Widget _buildServeBallIndicator(Color color, {double size = 7.0}) {
+  Widget _buildCompactThemeTeamRow({
+    required String teamName,
+    required Color teamColor,
+    required int setsWon,
+    required int points,
+    required bool isServing,
+    required double scale,
+    required Color setsBadgeBg,
+    required Color setsTextColor,
+    required Color pointsTextColor,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Row(
+            children: [
+              Container(
+                width: 3.0 * scale,
+                height: 13.0 * scale,
+                decoration: BoxDecoration(
+                  color: teamColor,
+                  borderRadius: BorderRadius.circular(1.5 * scale),
+                ),
+              ),
+              SizedBox(width: 6.0 * scale),
+              Flexible(
+                child: Text(
+                  teamName.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.0 * scale,
+                    fontWeight: FontWeight.w800,
+                    height: 1.15,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              if (isServing) ...[
+                SizedBox(width: 6.0 * scale),
+                _buildServeBallIndicator(
+                  teamColor,
+                  size: 9.5 * scale,
+                  borderScale: scale,
+                ),
+              ],
+            ],
+          ),
+        ),
+        SizedBox(width: 8.0 * scale),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: EdgeInsets.symmetric(horizontal: 5.0 * scale, vertical: 1.5 * scale),
+              decoration: BoxDecoration(
+                color: setsBadgeBg,
+                borderRadius: BorderRadius.circular(3.0 * scale),
+              ),
+              child: Text(
+                '$setsWon',
+                style: TextStyle(
+                  fontSize: 10.0 * scale,
+                  fontWeight: FontWeight.w800,
+                  color: setsTextColor,
+                  height: 1.1,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+            SizedBox(width: 7.0 * scale),
+            SizedBox(
+              width: 24.0 * scale,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: _AnimatedScoreDigit(
+                  score: points,
+                  color: pointsTextColor,
+                  fontSize: 17.0 * scale,
+                  animate: animate,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildServeBallIndicator(
+    Color color, {
+    double size = 7.0,
+    double borderScale = 1.0,
+  }) {
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         color: const Color(0xFFF59E0B), // Illuminated Gold #F59E0B
         shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 1.0),
+        border: Border.all(
+          color: Colors.white,
+          width: (1.0 * borderScale).clamp(0.6, 1.5),
+        ),
         boxShadow: [
           BoxShadow(
             color: const Color(0xFFF59E0B).withValues(alpha: 0.7),
-            blurRadius: 3,
-            spreadRadius: 0.5,
+            blurRadius: 3.0 * borderScale,
+            spreadRadius: 0.5 * borderScale,
           ),
         ],
       ),
@@ -1559,6 +1328,7 @@ class _AnimatedScoreDigit extends StatelessWidget {
         fontWeight: FontWeight.w800,
         color: color,
         height: 1.0,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
 

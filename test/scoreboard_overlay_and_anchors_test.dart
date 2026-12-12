@@ -504,5 +504,65 @@ void main() {
       await bridge.updateScoreboard(state2, force: true);
       expect(receivedMaps.last['matchClock'], '15:30', reason: 'Clock must not be wiped back to empty/00:00');
     });
+
+    testWidgets('broadcastCompact3Letter serve dot has clean right margin and does not overlap score digit', (tester) async {
+      final session = MatchSession(
+        id: 'compact-serve-test',
+        createdAt: DateTime.now(),
+        teamA: 'ZAKSA Kędzierzyn',
+        teamB: 'Jastrzębski Węgiel',
+        currentSetPointsA: 24,
+        currentSetPointsB: 23,
+        setsA: 2,
+        setsB: 1,
+        currentServer: ServingTeam.teamA,
+        pairingCode: '111222',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ScoreboardOverlay(
+                session: session,
+                style: ScoreboardThemeStyle.broadcastCompact3Letter,
+                showServeIndicator: true,
+                isStandaloneCard: true,
+                customScale: 1.0,
+                animate: false,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final positionedFinder = find.byType(Positioned);
+      expect(positionedFinder, findsOneWidget);
+      final positionedWidget = tester.widget<Positioned>(positionedFinder);
+      expect(positionedWidget.right, greaterThanOrEqualTo(6.0));
+
+      final dotRect = tester.getRect(positionedFinder);
+      expect(dotRect.width, greaterThanOrEqualTo(8.0));
+
+      final scoreAFinder = find.text('24');
+      final scoreBFinder = find.text('23');
+      expect(scoreAFinder, findsOneWidget);
+      expect(scoreBFinder, findsOneWidget);
+      final scoreARect = tester.getRect(scoreAFinder);
+      final scoreBRect = tester.getRect(scoreBFinder);
+
+      expect(
+        scoreARect.center.dx,
+        closeTo(scoreBRect.center.dx, 0.5),
+        reason: 'Serving and non-serving team scores must stay vertically aligned',
+      );
+      expect(
+        dotRect.left,
+        greaterThanOrEqualTo(scoreARect.right),
+        reason: 'Serve dot must sit to the right of the score digits without overlapping',
+      );
+    });
   });
 }

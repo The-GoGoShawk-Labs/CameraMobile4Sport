@@ -742,17 +742,17 @@ class VolleyballScoreboardBitmapRenderer(
             val nameW = textPaint.measureText(displayName)
             val ballX = nameLeft + nameW + 9f * scale
             val ballY = rowTop + rowHeight / 2f
-            canvas.drawCircle(ballX, ballY, 4.5f * scale, serveBallBorderPaint)
-            canvas.drawCircle(ballX, ballY, 3.5f * scale, serveBallFillPaint)
+            canvas.drawCircle(ballX, ballY, 5.75f * scale, serveBallBorderPaint)
+            canvas.drawCircle(ballX, ballY, 4.75f * scale, serveBallFillPaint)
         }
     }
 
     private fun _renderBroadcastCompact3Letter(data: VolleyballScoreboardData) {
         val wLeague = 28f * scale
         val wStrip = 5f * scale
-        val wTla = 85f * scale
+        val wTla = 83f * scale
         val wSets = 44f * scale
-        val wPts = 58f * scale
+        val wPts = 60f * scale
         val cardW = wLeague + wStrip + wTla + wSets + wPts // 220f * scale
         val rowH = 27.5f * scale
         val bannerH = 21f * scale
@@ -812,13 +812,15 @@ class VolleyballScoreboardBitmapRenderer(
         b3Row1PtsRect.set(pts1Left, cardTop, pts1Left + wPts, cardTop + rowH)
         canvas.drawRect(b3Row1PtsRect, b3PointsBgPaint)
         val ptsY1 = cardTop + rowH / 2f + 6.5f * scale
-        canvas.drawText(data.scoreA.toString(), b3Row1PtsRect.centerX(), ptsY1, b3PointsTextPaint)
+        val isServingA = data.servingTeam == "A"
+        val ptsX1 = b3Row1PtsRect.centerX() - 7f * scale
+        canvas.drawText(data.scoreA.toString(), ptsX1, ptsY1, b3PointsTextPaint)
 
-        // Service dot
-        if (data.servingTeam == "A") {
-            val dotX = pts1Left + wPts - 5f * scale
+        // Service dot (centered vertically, 6dp from right edge, 8dp diameter, matching Flutter)
+        if (isServingA) {
+            val dotX = pts1Left + wPts - 10f * scale
             val dotY = cardTop + rowH / 2f
-            canvas.drawCircle(dotX, dotY, 3f * scale, b3ServeDotPaint)
+            canvas.drawCircle(dotX, dotY, 4f * scale, b3ServeDotPaint)
         }
 
         // =====================================================================
@@ -841,13 +843,15 @@ class VolleyballScoreboardBitmapRenderer(
         b3Row2PtsRect.set(pts1Left, row2Top, pts1Left + wPts, row2Top + rowH)
         canvas.drawRect(b3Row2PtsRect, b3PointsBgPaint)
         val ptsY2 = row2Top + rowH / 2f + 6.5f * scale
-        canvas.drawText(data.scoreB.toString(), b3Row2PtsRect.centerX(), ptsY2, b3PointsTextPaint)
+        val isServingB = data.servingTeam == "B"
+        val ptsX2 = b3Row2PtsRect.centerX() - 7f * scale
+        canvas.drawText(data.scoreB.toString(), ptsX2, ptsY2, b3PointsTextPaint)
 
-        // Service dot
-        if (data.servingTeam == "B") {
-            val dotX = pts1Left + wPts - 5f * scale
+        // Service dot (centered vertically, 6dp from right edge, 8dp diameter, matching Flutter)
+        if (isServingB) {
+            val dotX = pts1Left + wPts - 10f * scale
             val dotY = row2Top + rowH / 2f
-            canvas.drawCircle(dotX, dotY, 3f * scale, b3ServeDotPaint)
+            canvas.drawCircle(dotX, dotY, 4f * scale, b3ServeDotPaint)
         }
 
         // Dividers between Row 1 & Row 2
@@ -898,7 +902,10 @@ class VolleyballScoreboardBitmapRenderer(
 
         if (data.servingTeam == "A") {
             val nameW = cgTeamTextPaint.measureText(nameA)
-            canvas.drawCircle(padX + nameW + 9f * scale, rowHeight / 2f, 3.5f * scale, serveBallFillPaint)
+            val ballX = padX + nameW + 9f * scale
+            val ballY = rowHeight / 2f
+            canvas.drawCircle(ballX, ballY, 5.75f * scale, serveBallBorderPaint)
+            canvas.drawCircle(ballX, ballY, 4.75f * scale, serveBallFillPaint)
         }
 
         cgScoreTextPaint.color = data.colorA
@@ -915,7 +922,10 @@ class VolleyballScoreboardBitmapRenderer(
 
         if (data.servingTeam == "B") {
             val nameW = cgTeamTextPaint.measureText(nameB)
-            canvas.drawCircle(padX + nameW + 9f * scale, row2Top + rowHeight / 2f, 3.5f * scale, serveBallFillPaint)
+            val ballX = padX + nameW + 9f * scale
+            val ballY = row2Top + rowHeight / 2f
+            canvas.drawCircle(ballX, ballY, 5.75f * scale, serveBallBorderPaint)
+            canvas.drawCircle(ballX, ballY, 4.75f * scale, serveBallFillPaint)
         }
 
         cgScoreTextPaint.color = data.colorB
@@ -949,12 +959,26 @@ class VolleyballScoreboardBitmapRenderer(
         // Row 1
         val nameA = if (data.useShortNames && data.teamAShort.isNotBlank()) data.teamAShort.uppercase() else data.teamA.uppercase()
         canvas.drawText(nameA, padX, rowHeight / 2f + 4.5f * scale, miniTeamTextPaint)
+        if (data.servingTeam == "A") {
+            val nameW = miniTeamTextPaint.measureText(nameA)
+            val ballX = padX + nameW + 9f * scale
+            val ballY = rowHeight / 2f
+            canvas.drawCircle(ballX, ballY, 5.75f * scale, serveBallBorderPaint)
+            canvas.drawCircle(ballX, ballY, 4.75f * scale, serveBallFillPaint)
+        }
         canvas.drawText(data.scoreA.toString(), overlayWidth - padX, rowHeight / 2f + 6f * scale, miniScoreTextPaint)
 
         // Row 2
         val row2Top = rowHeight
         val nameB = if (data.useShortNames && data.teamBShort.isNotBlank()) data.teamBShort.uppercase() else data.teamB.uppercase()
         canvas.drawText(nameB, padX, row2Top + rowHeight / 2f + 4.5f * scale, miniTeamTextPaint)
+        if (data.servingTeam == "B") {
+            val nameW = miniTeamTextPaint.measureText(nameB)
+            val ballX = padX + nameW + 9f * scale
+            val ballY = row2Top + rowHeight / 2f
+            canvas.drawCircle(ballX, ballY, 5.75f * scale, serveBallBorderPaint)
+            canvas.drawCircle(ballX, ballY, 4.75f * scale, serveBallFillPaint)
+        }
         canvas.drawText(data.scoreB.toString(), overlayWidth - padX, row2Top + rowHeight / 2f + 6f * scale, miniScoreTextPaint)
 
         // Footer
@@ -981,6 +1005,13 @@ class VolleyballScoreboardBitmapRenderer(
         // Row 1
         val nameA = if (data.useShortNames && data.teamAShort.isNotBlank()) data.teamAShort.uppercase() else data.teamA.uppercase()
         canvas.drawText(nameA, padX, rowHeight / 2f + 4.5f * scale, bvTeamTextPaint)
+        if (data.servingTeam == "A") {
+            val nameW = bvTeamTextPaint.measureText(nameA)
+            val ballX = padX + nameW + 9f * scale
+            val ballY = rowHeight / 2f
+            canvas.drawCircle(ballX, ballY, 5.75f * scale, serveBallBorderPaint)
+            canvas.drawCircle(ballX, ballY, 4.75f * scale, serveBallFillPaint)
+        }
         canvas.drawText(data.scoreA.toString(), overlayWidth - padX, rowHeight / 2f + 6f * scale, bvScoreTextPaint)
 
         // Divider
@@ -990,6 +1021,13 @@ class VolleyballScoreboardBitmapRenderer(
         val row2Top = rowHeight
         val nameB = if (data.useShortNames && data.teamBShort.isNotBlank()) data.teamBShort.uppercase() else data.teamB.uppercase()
         canvas.drawText(nameB, padX, row2Top + rowHeight / 2f + 4.5f * scale, bvTeamTextPaint)
+        if (data.servingTeam == "B") {
+            val nameW = bvTeamTextPaint.measureText(nameB)
+            val ballX = padX + nameW + 9f * scale
+            val ballY = row2Top + rowHeight / 2f
+            canvas.drawCircle(ballX, ballY, 5.75f * scale, serveBallBorderPaint)
+            canvas.drawCircle(ballX, ballY, 4.75f * scale, serveBallFillPaint)
+        }
         canvas.drawText(data.scoreB.toString(), overlayWidth - padX, row2Top + rowHeight / 2f + 6f * scale, bvScoreTextPaint)
 
         // Divider

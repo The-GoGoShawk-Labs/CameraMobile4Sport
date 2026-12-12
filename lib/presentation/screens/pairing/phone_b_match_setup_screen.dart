@@ -222,13 +222,17 @@ class _PhoneBMatchSetupScreenState extends State<PhoneBMatchSetupScreen> {
                           children: [
                             Icon(Icons.emoji_events_outlined, color: Colors.white70, size: 16),
                             SizedBox(width: 8),
-                            Text(
-                              'TYTUŁ ROZGRYWEK / TURNIEJU (OPCJONALNIE)',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 0.8,
-                                color: Colors.white70,
+                            Expanded(
+                              child: Text(
+                                'TYTUŁ ROZGRYWEK / TURNIEJU (OPCJONALNIE)',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.8,
+                                  color: Colors.white70,
+                                ),
                               ),
                             ),
                           ],
@@ -260,16 +264,20 @@ class _PhoneBMatchSetupScreenState extends State<PhoneBMatchSetupScreen> {
                           children: [
                             const Icon(Icons.shield_outlined, color: AppTheme.cyanAccent, size: 18),
                             const SizedBox(width: 8),
-                            const Text(
-                              'GOSPODARZE (DRUŻYNA A)',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 0.8,
-                                color: AppTheme.cyanAccent,
+                            const Expanded(
+                              child: Text(
+                                'GOSPODARZE (DRUŻYNA A)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.8,
+                                  color: AppTheme.cyanAccent,
+                                ),
                               ),
                             ),
-                            const Spacer(),
+                            const SizedBox(width: 8),
                             Container(
                               width: 12,
                               height: 12,
@@ -344,16 +352,20 @@ class _PhoneBMatchSetupScreenState extends State<PhoneBMatchSetupScreen> {
                           children: [
                             const Icon(Icons.shield_outlined, color: AppTheme.amberAccent, size: 18),
                             const SizedBox(width: 8),
-                            const Text(
-                              'GOŚCIE (DRUŻYNA B)',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 0.8,
-                                color: AppTheme.amberAccent,
+                            const Expanded(
+                              child: Text(
+                                'GOŚCIE (DRUŻYNA B)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.8,
+                                  color: AppTheme.amberAccent,
+                                ),
                               ),
                             ),
-                            const Spacer(),
+                            const SizedBox(width: 8),
                             Container(
                               width: 12,
                               height: 12,
@@ -817,13 +829,17 @@ class _PhoneBMatchSetupScreenState extends State<PhoneBMatchSetupScreen> {
       children: [
         Icon(Icons.dashboard_customize_outlined, color: AppTheme.cyanAccent, size: 18),
         SizedBox(width: 8),
-        Text(
-          'WYBÓR RODZAJU TABLICY I DYSCYPLINY',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 0.8,
-            color: Colors.white,
+        Expanded(
+          child: Text(
+            'WYBÓR RODZAJU TABLICY I DYSCYPLINY',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.8,
+              color: Colors.white,
+            ),
           ),
         ),
       ],
