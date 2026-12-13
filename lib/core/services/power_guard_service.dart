@@ -50,6 +50,7 @@ class PowerGuardService {
   static bool? _mockBatteryOptIgnoredForTesting;
   static bool _mockKeepAliveActive = false;
   static bool _mockDimmed = false;
+  static bool _mockCloseAppCalled = false;
 
   static bool get _shouldSkipPlatformCall =>
       kIsWeb || Platform.environment.containsKey('FLUTTER_TEST');
@@ -69,6 +70,7 @@ class PowerGuardService {
     _mockBatteryOptIgnoredForTesting = null;
     _mockKeepAliveActive = false;
     _mockDimmed = false;
+    _mockCloseAppCalled = false;
   }
 
   @visibleForTesting
@@ -76,6 +78,9 @@ class PowerGuardService {
 
   @visibleForTesting
   static bool get mockDimmed => _mockDimmed;
+
+  @visibleForTesting
+  static bool get mockCloseAppCalled => _mockCloseAppCalled;
 
   static Future<bool> startBroadcastGuard({
     required bool withCameraMic,
@@ -176,5 +181,46 @@ class PowerGuardService {
     } catch (e) {
       debugPrint('[PowerGuardService] setScreenDimmed error: $e');
     }
+  }
+
+  /// Wymusza natychmiastowe zatrzymanie wszystkich natywnych strażników (ForegroundService,
+  /// WakeLock, WifiLock, RootEncoderLiveStreamService) oraz przywraca normalną jasność ekranu.
+  static Future<bool> forceStopAllGuards() async {
+    if (_shouldSkipPlatformCall) {
+      _mockKeepAliveActive = false;
+      _mockDimmed = false;
+      return true;
+    }
+    try {
+      final res = await _channel.invokeMethod<bool>('forceStopKeepAlive');
+      return res ?? true;
+    } catch (e) {
+      debugPrint('[PowerGuardService] forceStopAllGuards ignored: $e');
+      return false;
+    }
+  }
+
+  /// Zamyka aktywność i zadanie aplikacji na Androidzie (`finishAndRemoveTask`),
+  /// z bezpiecznym fallbackiem do `SystemNavigator.pop()`.
+  static Future<bool> closeApplication() async {
+    if (_shouldSkipPlatformCall) {
+      _mockCloseAppCalled = true;
+      return true;
+    }
+    if (!kIsWeb && Platform.isAndroid) {
+      try {
+        final res = await _channel.invokeMethod<bool>('closeApp');
+        if (res == true) return true;
+      } catch (e) {
+        debugPrint('[PowerGuardService] closeApplication native error: $e');
+      }
+      try {
+        await SystemNavigator.pop();
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    return false;
   }
 }

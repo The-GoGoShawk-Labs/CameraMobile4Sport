@@ -104,6 +104,22 @@ void main() {
       expect(ktSource, isNot(contains('b.rtmp.youtube.com')));
       expect(ktSource, isNot(contains('replaceFirst("rtmps://", "rtmp://"')));
     });
+
+    test('AndroidManifest and Gradle keep AppAuth PKCE redirect compatible and secure', () {
+      final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+      final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+
+      // Puste taskAffinity="" na MainActivity powoduje utratę stanu AppAuth
+      // ("No stored state - unable to handle response") po powrocie z Chrome Custom Tabs.
+      expect(manifest, isNot(contains('android:taskAffinity=""')));
+      expect(manifest, contains('android:allowBackup="false"'));
+      expect(manifest, contains('android:allowTaskReparenting="false"'));
+      expect(manifest, contains('android:networkSecurityConfig="@xml/network_security_config"'));
+      expect(
+        gradle,
+        contains('manifestPlaceholders["appAuthRedirectScheme"] = "com.goshawk.volleylive.volleylive"'),
+      );
+    });
   });
 
   group('Cybersecurity Audit Remediations (SEC-1 & SEC-2)', () {

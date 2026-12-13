@@ -1,20 +1,76 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:volleylive/core/router/app_router.dart';
+import 'package:volleylive/core/services/app_shutdown_service.dart';
 import 'package:volleylive/core/theme/app_theme.dart';
 import 'package:volleylive/domain/models/connection_state.dart';
 import 'package:volleylive/domain/models/recording_result.dart';
 import 'package:volleylive/presentation/providers/camera_provider.dart';
 import 'package:volleylive/presentation/providers/match_provider.dart';
 import 'package:volleylive/presentation/providers/p2p_connection_provider.dart';
+import 'package:volleylive/presentation/providers/streamer_provider.dart';
+import 'package:volleylive/presentation/providers/youtube_broadcast_provider.dart';
 import 'package:volleylive/presentation/screens/settings/scoreboard_customizer_modal.dart';
 import 'package:volleylive/presentation/screens/settings/stream_settings_modal.dart';
+import 'package:volleylive/presentation/widgets/app_exit_confirmation_sheet.dart';
 import 'package:volleylive/presentation/widgets/sports_ui_components.dart';
 
-class ModeSelectScreen extends StatelessWidget {
+class ModeSelectScreen extends StatefulWidget {
   const ModeSelectScreen({super.key});
+
+  @override
+  State<ModeSelectScreen> createState() => _ModeSelectScreenState();
+}
+
+class _ModeSelectScreenState extends State<ModeSelectScreen> {
+  static const Duration _doubleBackWindow = Duration(milliseconds: 2500);
+  DateTime? _lastBackPressAt;
+
+  Future<void> _handleSystemBack(BuildContext context) async {
+    if (AppShutdownService.isShuttingDown) return;
+
+    final snapshot = AppShutdownService.inspectActiveSessions(
+      camera: context.read<CameraProvider>(),
+      streamer: context.read<StreamerProvider>(),
+      p2p: context.read<P2PConnectionProvider>(),
+      match: context.read<MatchProvider>(),
+      youtube: context.read<YouTubeBroadcastProvider>(),
+    );
+
+    if (snapshot.hasAnyActiveSession) {
+      _lastBackPressAt = null;
+      await AppExitFlow.requestExit(context);
+      return;
+    }
+
+    final now = DateTime.now();
+    if (_lastBackPressAt != null &&
+        now.difference(_lastBackPressAt!) <= _doubleBackWindow) {
+      _lastBackPressAt = null;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      await AppExitFlow.executeShutdown(context);
+      return;
+    }
+
+    _lastBackPressAt = now;
+    HapticFeedback.selectionClick();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Naciśnij Wstecz ponownie, aby wyłączyć aplikację i posprzątać pliki tymczasowe.',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          duration: _doubleBackWindow,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -22,7 +78,13 @@ class ModeSelectScreen extends StatelessWidget {
     final p2p = context.watch<P2PConnectionProvider>();
     final camera = context.watch<CameraProvider>();
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        unawaited(_handleSystemBack(context));
+      },
+      child: Scaffold(
       body: Container(
         decoration: const BoxDecoration(
           gradient: AppTheme.backgroundGradient,
@@ -64,8 +126,8 @@ class ModeSelectScreen extends StatelessWidget {
                         ),
                         const SizedBox(width: 4),
                         IconButton(
-                          padding: const EdgeInsets.all(4),
-                          constraints: const BoxConstraints(),
+                          padding: const EdgeInsets.all(6),
+                          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                           icon: const Icon(Icons.stream, color: AppTheme.amberAccent, size: 20),
                           tooltip: 'Ustawienia Transmisji RTMP',
                           onPressed: () => showModalBottomSheet(
@@ -75,6 +137,19 @@ class ModeSelectScreen extends StatelessWidget {
                             useRootNavigator: true,
                             builder: (_) => const StreamSettingsModal(),
                           ),
+                        ),
+                        const SizedBox(width: 2),
+                        IconButton(
+                          key: const Key('mode_select_exit_button'),
+                          padding: const EdgeInsets.all(6),
+                          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                          icon: const Icon(
+                            Icons.power_settings_new,
+                            color: AppTheme.redLive,
+                            size: 21,
+                          ),
+                          tooltip: 'Wyłącz aplikację',
+                          onPressed: () => unawaited(AppExitFlow.requestExit(context)),
                         ),
                       ],
                     ),
@@ -949,6 +1024,7 @@ class ModeSelectScreen extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 

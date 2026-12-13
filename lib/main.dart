@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:volleylive/core/router/app_router.dart';
+import 'package:volleylive/core/services/temp_file_cleanup_service.dart';
 import 'package:volleylive/core/theme/app_theme.dart';
 import 'package:volleylive/presentation/providers/camera_provider.dart';
 import 'package:volleylive/presentation/providers/court_statistician_provider.dart';
@@ -11,6 +13,7 @@ import 'package:volleylive/presentation/providers/youtube_broadcast_provider.dar
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(TempFileCleanupService.cleanupStaleFilesOnStartup());
   runApp(const VolleyLiveApp());
 }
 

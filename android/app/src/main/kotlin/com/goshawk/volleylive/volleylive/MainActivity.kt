@@ -842,6 +842,37 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
 
+                    "forceStopKeepAlive" -> {
+                        flutterKeepAlive = false
+                        flutterKeepAliveWithCameraMic = false
+                        nativeMediaKeepAlive = false
+                        SystemPowerHelper.setScreenDimmed(this, false)
+                        BroadcastKeepAliveService.stop(applicationContext)
+                        try {
+                            streamService?.release()
+                        } catch (_: Exception) {}
+                        try {
+                            previewTextureEntry?.release()
+                        } catch (_: Exception) {}
+                        previewTextureEntry = null
+                        result.success(true)
+                    }
+
+                    "closeApp" -> {
+                        result.success(true)
+                        runOnUiThread {
+                            try {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                                    finishAndRemoveTask()
+                                } else {
+                                    finish()
+                                }
+                            } catch (_: Exception) {
+                                finish()
+                            }
+                        }
+                    }
+
                     else -> result.notImplemented()
                 }
             }
