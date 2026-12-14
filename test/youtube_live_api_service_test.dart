@@ -66,6 +66,10 @@ void main() {
           expect(body['contentDetails']['enableAutoStart'], isTrue);
           // Kluczowe dla Kroku 6 (STOP strumienia) vs Krok 7 (ZAKOŃCZ na YouTube)
           expect(body['contentDetails']['enableAutoStop'], isFalse);
+          expect(
+            body['contentDetails']['monitorStream']['enableMonitorStream'],
+            isFalse,
+          );
           expect(body['contentDetails']['latencyPreference'], equals('low'));
 
           return http.Response(
@@ -205,6 +209,64 @@ void main() {
         broadcastId: 'bc_unused',
       );
       expect(deleted, isTrue);
+    });
+
+    test('fetchBroadcastAndStreamStatus and transitionBroadcastToLive verify ingest health and live transition', () async {
+      var transitionedToLive = false;
+      final mockClient = MockClient((request) async {
+        if (request.method == 'GET' &&
+            request.url.path == '/youtube/v3/liveBroadcasts') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {'id': 'bc_1', 'status': {'lifeCycleStatus': 'ready'}},
+              ],
+            }),
+            200,
+            headers: utf8JsonHeaders,
+          );
+        }
+        if (request.method == 'GET' &&
+            request.url.path == '/youtube/v3/liveStreams') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {'id': 'st_1', 'status': {'streamStatus': 'active'}},
+              ],
+            }),
+            200,
+            headers: utf8JsonHeaders,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/youtube/v3/liveBroadcasts/transition' &&
+            request.url.queryParameters['broadcastStatus'] == 'live') {
+          transitionedToLive = true;
+          return http.Response(
+            jsonEncode({'id': 'bc_1', 'status': {'lifeCycleStatus': 'live'}}),
+            200,
+            headers: utf8JsonHeaders,
+          );
+        }
+        return http.Response('Not Found', 404);
+      });
+
+      final service = YouTubeLiveApiService(httpClient: mockClient);
+      final health = await service.fetchBroadcastAndStreamStatus(
+        accessToken: 'ya29.valid_token',
+        broadcastId: 'bc_1',
+        streamId: 'st_1',
+      );
+      expect(health.lifeCycleStatus, equals('ready'));
+      expect(health.streamStatus, equals('active'));
+      expect(health.isStreamActiveOnYouTube, isTrue);
+      expect(health.isReadyOnYouTube, isTrue);
+
+      await service.transitionBroadcastToLive(
+        accessToken: 'ya29.valid_token',
+        broadcastId: 'bc_1',
+      );
+      expect(transitionedToLive, isTrue);
     });
 
     test('maps 403 liveStreamingNotEnabled, quotaExceeded and 401 without leaking token', () async {

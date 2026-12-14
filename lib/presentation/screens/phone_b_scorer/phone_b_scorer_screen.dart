@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:volleylive/core/diagnostics/stream_diagnostics_logger.dart';
 import 'package:volleylive/core/router/app_router.dart';
 import 'package:volleylive/core/services/power_guard_service.dart';
 import 'package:volleylive/core/services/wakelock_service.dart';
@@ -69,6 +70,14 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
   );
 
   bool _isCameraToggling = false;
+  Uint8List? _cachedDualP2pFrame;
+  Widget? _cachedDualP2pWidget;
+  int _diagUiWindowStartMs = 0;
+  int _diagUiFrameRenders = 0;
+  int _diagUiNullFrames = 0;
+  int _diagUiLastFrameMs = 0;
+  int _diagUiMaxGapMs = 0;
+  bool _diagUiHadFrame = false;
 
   /// Płynne, bezpieczne przejście na Tryb Solo (Kamera Lokalna) z bezwzględnym zachowaniem stanu meczu
   Future<void> _switchToSoloMode() async {
@@ -799,6 +808,22 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
         useThreeLetterAcronyms: streamer.useThreeLetterAcronyms,
         showServeIndicator: streamer.showServeIndicator,
         showTimeoutCountdown: streamer.showTimeoutCountdown,
+      );
+      StreamDiagnosticsLogger.markBroadcastStart(
+        source: 'director_cmd_start_live',
+        forceReset: true,
+      );
+      StreamDiagnosticsLogger.log(
+        'DirectorUI',
+        'send_start_live_to_phone_a',
+        fields: {
+          'res': '${configWithResolvedKey.width}x${configWithResolvedKey.height}',
+          'fps': configWithResolvedKey.fps,
+          'bitrateKbps': configWithResolvedKey.videoBitrate ~/ 1000,
+          'protocol': configWithResolvedKey.isRtmps ? 'rtmps' : 'rtmp',
+          'host': Uri.tryParse(configWithResolvedKey.serverUrl)?.host ?? '',
+          'hasKey': configWithResolvedKey.streamKey.trim().isNotEmpty,
+        },
       );
       await p2p.sendUpdateStreamConfig(configWithResolvedKey);
       await p2p.sendCommandStream(
@@ -2445,8 +2470,62 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
             key: const ValueKey('dual_p2p_stream_media_layer'),
             valueListenable: p2p.videoFrameNotifier,
             builder: (context, frame, _) {
+              if (frame != null &&
+                  identical(frame, _cachedDualP2pFrame) &&
+                  _cachedDualP2pWidget != null) {
+                return _cachedDualP2pWidget!;
+              }
+              final nowMs = DateTime.now().millisecondsSinceEpoch;
+              if (_diagUiWindowStartMs == 0) _diagUiWindowStartMs = nowMs;
               if (frame != null) {
-                return Container(
+                if (_diagUiLastFrameMs > 0) {
+                  final uiGapMs = nowMs - _diagUiLastFrameMs;
+                  if (uiGapMs > _diagUiMaxGapMs) _diagUiMaxGapMs = uiGapMs;
+                  if (uiGapMs >= 400) {
+                    StreamDiagnosticsLogger.log(
+                      'DirectorUI',
+                      'ui_preview_render_gap',
+                      fields: {'gapMs': uiGapMs, 'bytes': frame.lengthInBytes},
+                    );
+                  }
+                }
+                _diagUiLastFrameMs = nowMs;
+                _diagUiFrameRenders++;
+                _diagUiHadFrame = true;
+              } else {
+                _cachedDualP2pFrame = null;
+                _cachedDualP2pWidget = null;
+                _diagUiNullFrames++;
+                if (_diagUiHadFrame) {
+                  _diagUiHadFrame = false;
+                  StreamDiagnosticsLogger.log(
+                    'DirectorUI',
+                    'ui_preview_frame_lost',
+                    fields: {'connState': p2p.connectionState.name},
+                  );
+                }
+              }
+              final uiWindowMs = nowMs - _diagUiWindowStartMs;
+              if (uiWindowMs >= 2000 && (_diagUiFrameRenders > 0 || _diagUiNullFrames > 0)) {
+                final uiFps = _diagUiFrameRenders * 1000.0 / uiWindowMs;
+                StreamDiagnosticsLogger.log(
+                  'DirectorUI',
+                  'ui_preview_stats',
+                  fields: {
+                    'uiFps': uiFps.toStringAsFixed(1),
+                    'renders': _diagUiFrameRenders,
+                    'nullFrames': _diagUiNullFrames,
+                    'maxUiGapMs': _diagUiMaxGapMs,
+                    'remoteLive': p2p.isRemoteStreamLive,
+                  },
+                );
+                _diagUiWindowStartMs = nowMs;
+                _diagUiFrameRenders = 0;
+                _diagUiNullFrames = 0;
+                _diagUiMaxGapMs = 0;
+              }
+              if (frame != null) {
+                final widget = Container(
                   color: Colors.black,
                   alignment: Alignment.center,
                   child: SizedBox.expand(
@@ -2457,6 +2536,9 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
                     ),
                   ),
                 );
+                _cachedDualP2pFrame = frame;
+                _cachedDualP2pWidget = widget;
+                return widget;
               }
               if (camera.programPreviewFrame != null &&
                   !camera.isCameraInitialized) {

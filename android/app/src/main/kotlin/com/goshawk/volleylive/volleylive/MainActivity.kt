@@ -42,6 +42,11 @@ class MainActivity : FlutterActivity() {
     private val RECORD_AUDIO_PERMISSION_REQ_CODE = 4104
 
     private val backgroundScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val yuvScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val yuvConverterLock = Any()
+    private var yuvScratchDownsample: ByteArray = ByteArray(0)
+    private var yuvScratchRotated: ByteArray = ByteArray(0)
+    private val yuvJpegOut = ByteArrayOutputStream(65536)
     private var streamService: RootEncoderLiveStreamService? = null
     private var previewTextureEntry: TextureRegistry.SurfaceTextureEntry? = null
     private var eventSink: EventChannel.EventSink? = null
@@ -69,44 +74,47 @@ class MainActivity : FlutterActivity() {
                         val rotationDegrees = call.argument<Int>("rotationDegrees") ?: 0
                         val mirrorHorizontal = call.argument<Boolean>("mirrorHorizontal") ?: false
 
-                        CoroutineScope(Dispatchers.Default).launch {
+                        yuvScope.launch {
                             try {
-                                val step = if (width > 960) 2 else 1
-                                val outW = (width / step) and -2
-                                val outH = (height / step) and -2
-                                val finalNv21: ByteArray
-                                if (step == 1) {
-                                    val expectedSize = width * height * 3 / 2
-                                    finalNv21 = if (nv21.size >= expectedSize) {
-                                        nv21
+                                val jpegBytes = synchronized(yuvConverterLock) {
+                                    val step = resolvePreviewDownsampleStep(width)
+                                    val outW = (width / step) and -2
+                                    val outH = (height / step) and -2
+                                    val expectedSize = outW * outH * 3 / 2
+                                    val finalNv21: ByteArray
+                                    if (step == 1) {
+                                        if (nv21.size >= expectedSize) {
+                                            finalNv21 = nv21
+                                        } else {
+                                            finalNv21 = ensureScratchDownsample(expectedSize)
+                                            System.arraycopy(nv21, 0, finalNv21, 0, nv21.size)
+                                        }
                                     } else {
-                                        ByteArray(expectedSize).also { System.arraycopy(nv21, 0, it, 0, nv21.size) }
-                                    }
-                                } else {
-                                    finalNv21 = ByteArray(outW * outH * 3 / 2)
-                                    var pos = 0
-                                    for (row in 0 until outH) {
-                                        val srcRow = (row * step) * width
-                                        for (col in 0 until outW) {
-                                            val idx = srcRow + col * step
-                                            finalNv21[pos++] = if (idx < nv21.size) nv21[idx] else 0
+                                        finalNv21 = ensureScratchDownsample(expectedSize)
+                                        var pos = 0
+                                        for (row in 0 until outH) {
+                                            val srcRow = (row * step) * width
+                                            for (col in 0 until outW) {
+                                                val idx = srcRow + col * step
+                                                finalNv21[pos++] = if (idx < nv21.size) nv21[idx] else 0
+                                            }
+                                        }
+                                        val uvBase = width * height
+                                        val uvOutH = outH / 2
+                                        val uvOutW = outW / 2
+                                        for (row in 0 until uvOutH) {
+                                            val srcRow = uvBase + (row * step) * width
+                                            for (col in 0 until uvOutW) {
+                                                val idx = srcRow + (col * step) * 2
+                                                finalNv21[pos++] = if (idx < nv21.size) nv21[idx] else 0
+                                                finalNv21[pos++] = if (idx + 1 < nv21.size) nv21[idx + 1] else 0
+                                            }
                                         }
                                     }
-                                    val uvBase = width * height
-                                    val uvOutH = outH / 2
-                                    val uvOutW = outW / 2
-                                    for (row in 0 until uvOutH) {
-                                        val srcRow = uvBase + (row * step) * width
-                                        for (col in 0 until uvOutW) {
-                                            val idx = srcRow + (col * step) * 2
-                                            finalNv21[pos++] = if (idx < nv21.size) nv21[idx] else 0
-                                            finalNv21[pos++] = if (idx + 1 < nv21.size) nv21[idx + 1] else 0
-                                        }
-                                    }
+                                    compressNv21ToJpegWithRotation(
+                                        finalNv21, outW, outH, quality, rotationDegrees, mirrorHorizontal
+                                    )
                                 }
-                                val jpegBytes = compressNv21ToJpegWithRotation(
-                                    finalNv21, outW, outH, quality, rotationDegrees, mirrorHorizontal
-                                )
                                 runOnUiThread {
                                     result.success(jpegBytes)
                                 }
@@ -129,58 +137,60 @@ class MainActivity : FlutterActivity() {
                         val rotationDegrees = call.argument<Int>("rotationDegrees") ?: 0
                         val mirrorHorizontal = call.argument<Boolean>("mirrorHorizontal") ?: false
 
-                        CoroutineScope(Dispatchers.Default).launch {
+                        yuvScope.launch {
                             try {
-                                val step = if (width > 960) 2 else 1
-                                val outW = (width / step) and -2
-                                val outH = (height / step) and -2
-                                val expectedSize = outW * outH * 3 / 2
-                                val nv21 = ByteArray(expectedSize)
-                                var pos = 0
-                                if (step == 1) {
-                                    for (row in 0 until outH) {
-                                        val srcPos = row * yRowStride
-                                        if (srcPos < y.size) {
-                                            val length = minOf(outW, y.size - srcPos)
-                                            if (length > 0) {
-                                                System.arraycopy(y, srcPos, nv21, pos, length)
+                                val jpegBytes = synchronized(yuvConverterLock) {
+                                    val step = resolvePreviewDownsampleStep(width)
+                                    val outW = (width / step) and -2
+                                    val outH = (height / step) and -2
+                                    val expectedSize = outW * outH * 3 / 2
+                                    val nv21 = ensureScratchDownsample(expectedSize)
+                                    var pos = 0
+                                    if (step == 1) {
+                                        for (row in 0 until outH) {
+                                            val srcPos = row * yRowStride
+                                            if (srcPos < y.size) {
+                                                val length = minOf(outW, y.size - srcPos)
+                                                if (length > 0) {
+                                                    System.arraycopy(y, srcPos, nv21, pos, length)
+                                                }
+                                            }
+                                            pos += outW
+                                        }
+                                        val uvHeight = outH / 2
+                                        for (row in 0 until uvHeight) {
+                                            val srcPos = row * uvRowStride
+                                            if (srcPos < uv.size) {
+                                                val length = minOf(outW, uv.size - srcPos)
+                                                if (length > 0) {
+                                                    System.arraycopy(uv, srcPos, nv21, pos, length)
+                                                }
+                                            }
+                                            pos += outW
+                                        }
+                                    } else {
+                                        for (row in 0 until outH) {
+                                            val srcRow = (row * step) * yRowStride
+                                            for (col in 0 until outW) {
+                                                val idx = srcRow + col * step
+                                                nv21[pos++] = if (idx < y.size) y[idx] else 0
                                             }
                                         }
-                                        pos += outW
-                                    }
-                                    val uvHeight = outH / 2
-                                    for (row in 0 until uvHeight) {
-                                        val srcPos = row * uvRowStride
-                                        if (srcPos < uv.size) {
-                                            val length = minOf(outW, uv.size - srcPos)
-                                            if (length > 0) {
-                                                System.arraycopy(uv, srcPos, nv21, pos, length)
+                                        val uvOutH = outH / 2
+                                        val uvOutW = outW / 2
+                                        for (row in 0 until uvOutH) {
+                                            val srcRow = (row * step) * uvRowStride
+                                            for (col in 0 until uvOutW) {
+                                                val idx = srcRow + (col * step) * 2
+                                                nv21[pos++] = if (idx < uv.size) uv[idx] else 0
+                                                nv21[pos++] = if (idx + 1 < uv.size) uv[idx + 1] else 0
                                             }
                                         }
-                                        pos += outW
                                     }
-                                } else {
-                                    for (row in 0 until outH) {
-                                        val srcRow = (row * step) * yRowStride
-                                        for (col in 0 until outW) {
-                                            val idx = srcRow + col * step
-                                            nv21[pos++] = if (idx < y.size) y[idx] else 0
-                                        }
-                                    }
-                                    val uvOutH = outH / 2
-                                    val uvOutW = outW / 2
-                                    for (row in 0 until uvOutH) {
-                                        val srcRow = (row * step) * uvRowStride
-                                        for (col in 0 until uvOutW) {
-                                            val idx = srcRow + (col * step) * 2
-                                            nv21[pos++] = if (idx < uv.size) uv[idx] else 0
-                                            nv21[pos++] = if (idx + 1 < uv.size) uv[idx + 1] else 0
-                                        }
-                                    }
+                                    compressNv21ToJpegWithRotation(
+                                        nv21, outW, outH, quality, rotationDegrees, mirrorHorizontal
+                                    )
                                 }
-                                val jpegBytes = compressNv21ToJpegWithRotation(
-                                    nv21, outW, outH, quality, rotationDegrees, mirrorHorizontal
-                                )
                                 runOnUiThread {
                                     result.success(jpegBytes)
                                 }
@@ -201,44 +211,47 @@ class MainActivity : FlutterActivity() {
                         val mirrorHorizontal = call.argument<Boolean>("mirrorHorizontal") ?: false
 
                         if (directNv21 != null) {
-                            CoroutineScope(Dispatchers.Default).launch {
+                            yuvScope.launch {
                                 try {
-                                    val step = if (width > 960) 2 else 1
-                                    val outW = (width / step) and -2
-                                    val outH = (height / step) and -2
-                                    val finalNv21: ByteArray
-                                    if (step == 1) {
-                                        val expectedSize = width * height * 3 / 2
-                                        finalNv21 = if (directNv21.size >= expectedSize) {
-                                            directNv21
+                                    val jpegBytes = synchronized(yuvConverterLock) {
+                                        val step = resolvePreviewDownsampleStep(width)
+                                        val outW = (width / step) and -2
+                                        val outH = (height / step) and -2
+                                        val expectedSize = outW * outH * 3 / 2
+                                        val finalNv21: ByteArray
+                                        if (step == 1) {
+                                            if (directNv21.size >= expectedSize) {
+                                                finalNv21 = directNv21
+                                            } else {
+                                                finalNv21 = ensureScratchDownsample(expectedSize)
+                                                System.arraycopy(directNv21, 0, finalNv21, 0, directNv21.size)
+                                            }
                                         } else {
-                                            ByteArray(expectedSize).also { System.arraycopy(directNv21, 0, it, 0, directNv21.size) }
-                                        }
-                                    } else {
-                                        finalNv21 = ByteArray(outW * outH * 3 / 2)
-                                        var pos = 0
-                                        for (row in 0 until outH) {
-                                            val srcRow = (row * step) * width
-                                            for (col in 0 until outW) {
-                                                val idx = srcRow + col * step
-                                                finalNv21[pos++] = if (idx < directNv21.size) directNv21[idx] else 0
+                                            finalNv21 = ensureScratchDownsample(expectedSize)
+                                            var pos = 0
+                                            for (row in 0 until outH) {
+                                                val srcRow = (row * step) * width
+                                                for (col in 0 until outW) {
+                                                    val idx = srcRow + col * step
+                                                    finalNv21[pos++] = if (idx < directNv21.size) directNv21[idx] else 0
+                                                }
+                                            }
+                                            val uvBase = width * height
+                                            val uvOutH = outH / 2
+                                            val uvOutW = outW / 2
+                                            for (row in 0 until uvOutH) {
+                                                val srcRow = uvBase + (row * step) * width
+                                                for (col in 0 until uvOutW) {
+                                                    val idx = srcRow + (col * step) * 2
+                                                    finalNv21[pos++] = if (idx < directNv21.size) directNv21[idx] else 0
+                                                    finalNv21[pos++] = if (idx + 1 < directNv21.size) directNv21[idx + 1] else 0
+                                                }
                                             }
                                         }
-                                        val uvBase = width * height
-                                        val uvOutH = outH / 2
-                                        val uvOutW = outW / 2
-                                        for (row in 0 until uvOutH) {
-                                            val srcRow = uvBase + (row * step) * width
-                                            for (col in 0 until uvOutW) {
-                                                val idx = srcRow + (col * step) * 2
-                                                finalNv21[pos++] = if (idx < directNv21.size) directNv21[idx] else 0
-                                                finalNv21[pos++] = if (idx + 1 < directNv21.size) directNv21[idx + 1] else 0
-                                            }
-                                        }
+                                        compressNv21ToJpegWithRotation(
+                                            finalNv21, outW, outH, quality, rotationDegrees, mirrorHorizontal
+                                        )
                                     }
-                                    val jpegBytes = compressNv21ToJpegWithRotation(
-                                        finalNv21, outW, outH, quality, rotationDegrees, mirrorHorizontal
-                                    )
                                     runOnUiThread {
                                         result.success(jpegBytes)
                                     }
@@ -259,58 +272,60 @@ class MainActivity : FlutterActivity() {
                         val uvRowStride = call.argument<Int>("uvRowStride") ?: width
                         val uvPixelStride = call.argument<Int>("uvPixelStride") ?: 2
 
-                        CoroutineScope(Dispatchers.Default).launch {
+                        yuvScope.launch {
                             try {
-                                val step = if (width > 960) 2 else 1
-                                val outW = (width / step) and -2
-                                val outH = (height / step) and -2
-                                val expectedSize = outW * outH * 3 / 2
-                                val nv21 = ByteArray(expectedSize)
-                                var pos = 0
-                                if (step == 1) {
-                                    for (row in 0 until outH) {
-                                        val srcPos = row * yRowStride
-                                        if (srcPos < y.size) {
-                                            val length = minOf(outW, y.size - srcPos)
-                                            if (length > 0) {
-                                                System.arraycopy(y, srcPos, nv21, pos, length)
+                                val jpegBytes = synchronized(yuvConverterLock) {
+                                    val step = resolvePreviewDownsampleStep(width)
+                                    val outW = (width / step) and -2
+                                    val outH = (height / step) and -2
+                                    val expectedSize = outW * outH * 3 / 2
+                                    val nv21 = ensureScratchDownsample(expectedSize)
+                                    var pos = 0
+                                    if (step == 1) {
+                                        for (row in 0 until outH) {
+                                            val srcPos = row * yRowStride
+                                            if (srcPos < y.size) {
+                                                val length = minOf(outW, y.size - srcPos)
+                                                if (length > 0) {
+                                                    System.arraycopy(y, srcPos, nv21, pos, length)
+                                                }
+                                            }
+                                            pos += outW
+                                        }
+                                        val uvHeight = outH / 2
+                                        val uvWidth = outW / 2
+                                        for (row in 0 until uvHeight) {
+                                            for (col in 0 until uvWidth) {
+                                                val vIdx = row * uvRowStride + col * uvPixelStride
+                                                val uIdx = row * uvRowStride + col * uvPixelStride
+                                                nv21[pos++] = if (vIdx in 0 until v.size) v[vIdx] else 0
+                                                nv21[pos++] = if (uIdx in 0 until u.size) u[uIdx] else 0
                                             }
                                         }
-                                        pos += outW
-                                    }
-                                    val uvHeight = outH / 2
-                                    val uvWidth = outW / 2
-                                    for (row in 0 until uvHeight) {
-                                        for (col in 0 until uvWidth) {
-                                            val vIdx = row * uvRowStride + col * uvPixelStride
-                                            val uIdx = row * uvRowStride + col * uvPixelStride
-                                            nv21[pos++] = if (vIdx in 0 until v.size) v[vIdx] else 0
-                                            nv21[pos++] = if (uIdx in 0 until u.size) u[uIdx] else 0
+                                    } else {
+                                        for (row in 0 until outH) {
+                                            val srcRow = (row * step) * yRowStride
+                                            for (col in 0 until outW) {
+                                                val idx = srcRow + col * step
+                                                nv21[pos++] = if (idx < y.size) y[idx] else 0
+                                            }
+                                        }
+                                        val uvOutH = outH / 2
+                                        val uvOutW = outW / 2
+                                        for (row in 0 until uvOutH) {
+                                            val srcRow = (row * step) * uvRowStride
+                                            for (col in 0 until uvOutW) {
+                                                val idx = srcRow + (col * step) * uvPixelStride
+                                                nv21[pos++] = if (idx in 0 until v.size) v[idx] else 0
+                                                nv21[pos++] = if (idx in 0 until u.size) u[idx] else 0
+                                            }
                                         }
                                     }
-                                } else {
-                                    for (row in 0 until outH) {
-                                        val srcRow = (row * step) * yRowStride
-                                        for (col in 0 until outW) {
-                                            val idx = srcRow + col * step
-                                            nv21[pos++] = if (idx < y.size) y[idx] else 0
-                                        }
-                                    }
-                                    val uvOutH = outH / 2
-                                    val uvOutW = outW / 2
-                                    for (row in 0 until uvOutH) {
-                                        val srcRow = (row * step) * uvRowStride
-                                        for (col in 0 until uvOutW) {
-                                            val idx = srcRow + (col * step) * uvPixelStride
-                                            nv21[pos++] = if (idx in 0 until v.size) v[idx] else 0
-                                            nv21[pos++] = if (idx in 0 until u.size) u[idx] else 0
-                                        }
-                                    }
-                                }
 
-                                val jpegBytes = compressNv21ToJpegWithRotation(
-                                    nv21, outW, outH, quality, rotationDegrees, mirrorHorizontal
-                                )
+                                    compressNv21ToJpegWithRotation(
+                                        nv21, outW, outH, quality, rotationDegrees, mirrorHorizontal
+                                    )
+                                }
                                 runOnUiThread {
                                     result.success(jpegBytes)
                                 }
@@ -1001,6 +1016,28 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun resolvePreviewDownsampleStep(width: Int): Int {
+        return when {
+            width >= 1800 -> 3 // 1920x1080 -> 640x360 (eliminates LOS GC churn & saturating P2P WebSocket)
+            width > 960 -> 2
+            else -> 1
+        }
+    }
+
+    private fun ensureScratchDownsample(neededSize: Int): ByteArray {
+        if (yuvScratchDownsample.size < neededSize) {
+            yuvScratchDownsample = ByteArray(neededSize)
+        }
+        return yuvScratchDownsample
+    }
+
+    private fun ensureScratchRotated(neededSize: Int): ByteArray {
+        if (yuvScratchRotated.size < neededSize) {
+            yuvScratchRotated = ByteArray(neededSize)
+        }
+        return yuvScratchRotated
+    }
+
     private fun compressNv21ToJpegWithRotation(
         nv21: ByteArray,
         width: Int,
@@ -1022,7 +1059,7 @@ class MainActivity : FlutterActivity() {
             val swapDims = rot == 90 || rot == 270
             finalW = if (swapDims) height else width
             finalH = if (swapDims) width else height
-            val dst = ByteArray(finalW * finalH * 3 / 2)
+            val dst = ensureScratchRotated(finalW * finalH * 3 / 2)
 
             // Y plane rotation + optional horizontal mirror
             for (y in 0 until height) {
@@ -1104,9 +1141,9 @@ class MainActivity : FlutterActivity() {
         }
 
         val yuvImage = YuvImage(finalNv21, ImageFormat.NV21, finalW, finalH, null)
-        val out = ByteArrayOutputStream()
-        yuvImage.compressToJpeg(Rect(0, 0, finalW, finalH), quality, out)
-        return out.toByteArray()
+        yuvJpegOut.reset()
+        yuvImage.compressToJpeg(Rect(0, 0, finalW, finalH), quality, yuvJpegOut)
+        return yuvJpegOut.toByteArray()
     }
 
     private fun updateScoreboardFromMap(map: Map<String, Any>) {
@@ -1434,6 +1471,7 @@ class MainActivity : FlutterActivity() {
             previewTextureEntry?.release()
         } catch (_: Exception) {}
         previewTextureEntry = null
+        yuvScope.cancel()
         backgroundScope.cancel()
     }
 }

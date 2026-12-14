@@ -101,19 +101,52 @@ class _PhoneAJoinScreenState extends State<PhoneAJoinScreen> with SingleTickerPr
       await _scannerController.stop();
     } catch (_) {}
 
-    try {
-      await cameraProvider.connectToScorer(data.code);
-      await p2pProvider.joinWithPairingData(
-        data,
-        role: DeviceRole.cameraPhoneA,
-      );
-      await p2pProvider.notifyCameraConnected(deviceName: 'Realme 12 Pro+');
-    } catch (e) {
-      debugPrint('[PhoneAJoinScreen] Auto-connect fallback notice: $e');
+    Object? lastError;
+    var connected = false;
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await cameraProvider.connectToScorer(data.code);
+        await p2pProvider.joinWithPairingData(
+          data,
+          role: DeviceRole.cameraPhoneA,
+        );
+        await p2pProvider.notifyCameraConnected(deviceName: 'Realme 12 Pro+');
+        connected = true;
+        break;
+      } catch (e) {
+        lastError = e;
+        debugPrint('[PhoneAJoinScreen] Auto-connect attempt $attempt/3 failed: $e');
+        if (attempt < 3) {
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+        }
+      }
     }
 
-    if (mounted) {
+    if (!mounted) return;
+    if (connected) {
       context.go(AppRouter.cameraRoute);
+      return;
+    }
+
+    setState(() {
+      _isConnecting = false;
+      _hasScanned = false;
+    });
+    try {
+      await _scannerController.start();
+    } catch (_) {}
+    if (mounted) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.redLive,
+          duration: const Duration(seconds: 4),
+          content: Text(
+            'Nie udało się połączyć z telefonem reżyserskim (${data.host}:${data.port}). '
+            'Sprawdź czy kod QR jest otwarty i oba telefony są w tej samej sieci Wi-Fi. ($lastError)',
+          ),
+        ),
+      );
     }
   }
 
@@ -136,21 +169,53 @@ class _PhoneAJoinScreenState extends State<PhoneAJoinScreen> with SingleTickerPr
     final actualCode = parsed != null ? parsed.code : codeOrUri.trim();
     final port = parsed?.port ?? 8080;
 
-    try {
-      await cameraProvider.connectToScorer(actualCode);
-      await p2pProvider.joinSession(
-        hostAddress: host,
-        pairingCode: actualCode,
-        role: DeviceRole.cameraPhoneA,
-        port: port,
-      );
-      await p2pProvider.notifyCameraConnected(deviceName: 'Realme 12 Pro+');
-    } catch (e) {
-      debugPrint('[PhoneAJoinScreen] Manual connect fallback notice: $e');
+    Object? lastError;
+    var connected = false;
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await cameraProvider.connectToScorer(actualCode);
+        await p2pProvider.joinSession(
+          hostAddress: host,
+          pairingCode: actualCode,
+          role: DeviceRole.cameraPhoneA,
+          port: port,
+        );
+        await p2pProvider.notifyCameraConnected(deviceName: 'Realme 12 Pro+');
+        connected = true;
+        break;
+      } catch (e) {
+        lastError = e;
+        debugPrint('[PhoneAJoinScreen] Manual connect attempt $attempt/3 failed: $e');
+        if (attempt < 3) {
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+        }
+      }
     }
 
-    if (mounted) {
+    if (!mounted) return;
+    if (connected) {
       context.go(AppRouter.cameraRoute);
+      return;
+    }
+
+    setState(() {
+      _isConnecting = false;
+      _hasScanned = false;
+    });
+    try {
+      await _scannerController.start();
+    } catch (_) {}
+    if (mounted) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.redLive,
+          duration: const Duration(seconds: 4),
+          content: Text(
+            'Nie udało się połączyć z $host:$port. Sprawdź IP i sieć Wi-Fi. ($lastError)',
+          ),
+        ),
+      );
     }
   }
 

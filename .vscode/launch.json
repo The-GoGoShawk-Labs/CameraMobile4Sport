@@ -8,7 +8,8 @@
             "name": "Flutter (OAuth Local)",
             "request": "launch",
             "type": "dart",
-            "args": [
+            "program": "lib/main.dart",
+            "toolArgs": [
                 "--dart-define-from-file=config/oauth.local.json"
             ]
         },

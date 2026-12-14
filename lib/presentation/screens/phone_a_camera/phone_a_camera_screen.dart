@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:volleylive/core/diagnostics/stream_diagnostics_logger.dart';
 import 'package:volleylive/core/router/app_router.dart';
 import 'package:volleylive/core/services/power_guard_service.dart';
 import 'package:volleylive/core/services/wakelock_service.dart';
@@ -185,12 +186,24 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
       // Pętla podglądu P2P podczas aktywnego natywnego streamingu/nagrywania RootEncoder
       // (co 500 ms i w małej rozdzielczości 480px, aby glReadPixels nie dławił wątku OpenGL enkodera)
       _nativeP2pPreviewTimer?.cancel();
+      int diagNativeWindowStartMs = DateTime.now().millisecondsSinceEpoch;
+      int diagNativeSent = 0;
+      int diagNativeSkipBusy = 0;
+      int diagNativeSkipConnecting = 0;
+      int diagNativeEmpty = 0;
+      int diagNativeSumMs = 0;
+      int diagNativeMaxMs = 0;
       _nativeP2pPreviewTimer = Timer.periodic(const Duration(milliseconds: 500), (_) async {
-        if (!mounted || _isCapturingNativeFrame) return;
+        if (!mounted) return;
+        if (_isCapturingNativeFrame) {
+          diagNativeSkipBusy++;
+          return;
+        }
         final bridge = NativeStreamBurnerBridge();
         if (!bridge.isStreaming && !bridge.isRecording) return;
         final currentStreamer = context.read<StreamerProvider>();
         if (currentStreamer.streamingState == StreamingState.connecting) {
+          diagNativeSkipConnecting++;
           return;
         }
         final currentP2p = context.read<P2PConnectionProvider>();
@@ -199,10 +212,40 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
           return;
         }
         _isCapturingNativeFrame = true;
+        final capStartMs = DateTime.now().millisecondsSinceEpoch;
         try {
           final jpeg = await bridge.capturePreviewJpeg(quality: 40, maxWidth: 480);
+          final capMs = DateTime.now().millisecondsSinceEpoch - capStartMs;
           if (jpeg != null && jpeg.isNotEmpty && mounted) {
+            diagNativeSent++;
+            diagNativeSumMs += capMs;
+            if (capMs > diagNativeMaxMs) diagNativeMaxMs = capMs;
             currentP2p.broadcastVideoFrame(jpeg);
+          } else {
+            diagNativeEmpty++;
+          }
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          if (nowMs - diagNativeWindowStartMs >= 5000) {
+            StreamDiagnosticsLogger.log(
+              'PhoneACamera',
+              'native_p2p_preview_stats',
+              fields: {
+                'sent': diagNativeSent,
+                'skipBusy': diagNativeSkipBusy,
+                'skipConnecting': diagNativeSkipConnecting,
+                'empty': diagNativeEmpty,
+                'avgCapMs': diagNativeSent > 0 ? diagNativeSumMs ~/ diagNativeSent : 0,
+                'maxCapMs': diagNativeMaxMs,
+                'streamState': currentStreamer.streamingState.name,
+              },
+            );
+            diagNativeWindowStartMs = nowMs;
+            diagNativeSent = 0;
+            diagNativeSkipBusy = 0;
+            diagNativeSkipConnecting = 0;
+            diagNativeEmpty = 0;
+            diagNativeSumMs = 0;
+            diagNativeMaxMs = 0;
           }
         } catch (_) {
         } finally {
@@ -284,6 +327,7 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
   Future<void> _restoreCameraAfterStreamStop() async {
     if (!mounted || _isRestoringCamera || _isTransitioningNativeStream) return;
     _isRestoringCamera = true;
+    StreamDiagnosticsLogger.log('PhoneACamera', 'restore_camera_after_stream_stop');
     try {
       final camera = context.read<CameraProvider>();
       final p2p = context.read<P2PConnectionProvider>();
@@ -474,6 +518,7 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
           break;
 
         case P2PMessageType.updateStreamConfig:
+          StreamDiagnosticsLogger.log('PhoneACamera', 'rx_cmd_updateStreamConfig');
           var remoteStreamCfg = StreamConfig.fromMap(message.payload);
           if (remoteStreamCfg.streamKey.trim().isEmpty) {
             final existingKey =
@@ -495,6 +540,11 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
 
         case P2PMessageType.commandStream:
           final action = (message.payload['action'] as String? ?? 'toggle').toLowerCase();
+          StreamDiagnosticsLogger.log(
+            'PhoneACamera',
+            'rx_cmd_commandStream',
+            fields: {'action': action, 'hasConfig': message.payload['config'] is Map},
+          );
           if (message.payload['config'] is Map) {
             var cfg = StreamConfig.fromMap(
               Map<String, dynamic>.from(message.payload['config'] as Map),
@@ -654,6 +704,22 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
       return Provider.of<YouTubeBroadcastProvider>(context, listen: false);
     } on ProviderNotFoundException {
       return null;
+    }
+  }
+
+  Future<void> _openStreamSettingsAndMaybeStart(
+    BuildContext context,
+    CameraProvider camera,
+  ) async {
+    final shouldStart = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      useRootNavigator: true,
+      builder: (_) => const StreamSettingsModal(),
+    );
+    if (shouldStart == true && context.mounted) {
+      await _onToggleLiveTransmission(context, camera);
     }
   }
 
@@ -2543,12 +2609,8 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
                   icon: Icons.stream,
                   color: AppTheme.amberAccent,
                   tooltip: 'Klucze RTMP i Platformy',
-                  onTap: () => showModalBottomSheet(
-                    context: context,
-                    backgroundColor: Colors.transparent,
-                    isScrollControlled: true,
-                    useRootNavigator: true,
-                    builder: (_) => const StreamSettingsModal(),
+                  onTap: () => unawaited(
+                    _openStreamSettingsAndMaybeStart(context, camera),
                   ),
                 ),
               ],
@@ -2705,12 +2767,8 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
             icon: Icons.stream,
             color: AppTheme.amberAccent,
             tooltip: 'Klucze RTMP i Platformy',
-            onTap: () => showModalBottomSheet(
-              context: context,
-              backgroundColor: Colors.transparent,
-              isScrollControlled: true,
-              useRootNavigator: true,
-              builder: (_) => const StreamSettingsModal(),
+            onTap: () => unawaited(
+              _openStreamSettingsAndMaybeStart(context, camera),
             ),
           ),
           const SizedBox(width: 8),

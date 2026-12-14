@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:volleylive/core/diagnostics/stream_diagnostics_logger.dart';
 import 'package:volleylive/core/security/log_sanitizer.dart';
 import 'package:volleylive/domain/models/scoreboard_burn_in_state.dart';
 import 'package:volleylive/domain/models/streaming_config.dart';
@@ -214,6 +215,21 @@ class NativeStreamBurnerBridge {
       _lastIsPortrait = isPortraitEvt;
     }
 
+    if (statusStr != null && statusStr != 'BITRATE_UPDATE') {
+      StreamDiagnosticsLogger.log(
+        'NativeBridge',
+        'platform_event',
+        fields: {
+          'status': statusStr,
+          'prev': _currentStatus.name,
+          'texId': _previewTextureId,
+          'attempt': map['attempt'],
+          'details': error ?? details,
+        },
+        sanitize: true,
+      );
+    }
+
     switch (statusStr) {
       case 'CONNECTING':
         _setStatus(NativeStreamStatus.connecting);
@@ -329,6 +345,16 @@ class NativeStreamBurnerBridge {
       debugPrint(
         '[NativeStreamBurnerBridge] Network drop detected ($reason). Retrying in $delaySeconds s (Attempt $_retryAttempt/$_maxRetryAttempts)...',
       );
+      StreamDiagnosticsLogger.log(
+        'NativeBridge',
+        'dart_reconnect_scheduled',
+        fields: {
+          'attempt': _retryAttempt,
+          'delaySec': delaySeconds,
+          'reason': reason,
+        },
+        sanitize: true,
+      );
 
       _eventController.add(
         StreamEvent(
@@ -412,6 +438,10 @@ class NativeStreamBurnerBridge {
     bool? isPortrait,
   }) async {
     _intentionalStop = false;
+    StreamDiagnosticsLogger.markBroadcastStart(
+      source: 'native_startStream',
+      forceReset: _retryAttempt == 0,
+    );
     _lastRtmpUrl = rtmpUrl;
     _lastStreamKey = streamKey ?? '';
     if (isPortrait != null) {
@@ -478,6 +508,7 @@ class NativeStreamBurnerBridge {
   /// and wipes cached RTMP credentials from RAM (SEC-2).
   Future<void> stopStream() async {
     _intentionalStop = true;
+    StreamDiagnosticsLogger.markBroadcastStop(source: 'native_stopStream');
     _reconnectTimer?.cancel();
     _retryAttempt = 0;
     _lastRtmpUrl = null;
@@ -918,11 +949,22 @@ class NativeStreamBurnerBridge {
   /// Safely reconfigures stream FPS on active stream and camera preview.
   Future<bool> reconfigureFps(int fps) async {
     _isReconfiguring = true;
+    final safeFps = fps.clamp(15, 60);
+    final lastCfg = _lastConfig;
+    StreamDiagnosticsLogger.log(
+      'NativeBridge',
+      'reconfigure_fps',
+      fields: {
+        if (lastCfg != null) 'res': '${lastCfg.width}x${lastCfg.height}',
+        'fps': safeFps,
+        if (lastCfg != null) 'bitrateKbps': lastCfg.videoBitrate ~/ 1000,
+        if (_lastIsPortrait != null) 'isPortrait': _lastIsPortrait,
+      },
+    );
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
-    final safeFps = fps.clamp(15, 60);
-    if (_lastConfig != null) {
-      _lastConfig = _lastConfig!.copyWith(fps: safeFps);
+    if (lastCfg != null) {
+      _lastConfig = lastCfg.copyWith(fps: safeFps);
     }
     try {
       final bool? success = await _methodChannel.invokeMethod('reconfigureFps', {
@@ -946,6 +988,16 @@ class NativeStreamBurnerBridge {
     bool? isPortrait,
   }) async {
     _isReconfiguring = true;
+    StreamDiagnosticsLogger.log(
+      'NativeBridge',
+      'reconfigure_stream',
+      fields: {
+        'res': '${width}x$height',
+        'fps': fps,
+        'bitrateKbps': bitrate ~/ 1000,
+        'isPortrait': isPortrait,
+      },
+    );
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     final bool? effectivePortrait = isPortrait ?? _lastIsPortrait ?? (width < height ? true : null);

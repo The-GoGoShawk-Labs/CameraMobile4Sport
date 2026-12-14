@@ -291,5 +291,102 @@ void main() {
       streamer.dispose();
       yt.dispose();
     });
+
+    test('pollBroadcastStatusOnce forces transition(live) if stream is active but broadcast remains ready', () async {
+      var transitionToLiveCalled = false;
+      var pollStep = 0;
+      const jsonHeaders = {'content-type': 'application/json; charset=utf-8'};
+
+      final mockClient = MockClient((request) async {
+        if (request.method == 'GET' && request.url.path == '/youtube/v3/channels') {
+          return http.Response(
+            jsonEncode({'items': [{'id': 'UC1', 'snippet': {'title': 'Klub TV'}}]}),
+            200,
+            headers: jsonHeaders,
+          );
+        }
+        if (request.method == 'POST' && request.url.path == '/youtube/v3/liveBroadcasts') {
+          return http.Response(
+            jsonEncode({'id': 'bc_poll_1', 'snippet': {'title': 'Mecz'}}),
+            200,
+            headers: jsonHeaders,
+          );
+        }
+        if (request.method == 'POST' && request.url.path == '/youtube/v3/liveStreams') {
+          return http.Response(
+            jsonEncode({
+              'id': 'st_poll_1',
+              'cdn': {
+                'ingestionInfo': {
+                  'streamName': 'key-poll-1',
+                  'rtmpsIngestionAddress': 'rtmps://a.rtmps.youtube.com/live2',
+                },
+              },
+            }),
+            200,
+            headers: jsonHeaders,
+          );
+        }
+        if (request.method == 'POST' && request.url.path == '/youtube/v3/liveBroadcasts/bind') {
+          return http.Response(jsonEncode({'id': 'bc_poll_1'}), 200, headers: jsonHeaders);
+        }
+        if (request.method == 'GET' && request.url.path == '/youtube/v3/liveBroadcasts') {
+          pollStep++;
+          final status = transitionToLiveCalled ? 'live' : 'ready';
+          return http.Response(
+            jsonEncode({'items': [{'id': 'bc_poll_1', 'status': {'lifeCycleStatus': status}}]}),
+            200,
+            headers: jsonHeaders,
+          );
+        }
+        if (request.method == 'GET' && request.url.path == '/youtube/v3/liveStreams') {
+          return http.Response(
+            jsonEncode({'items': [{'id': 'st_poll_1', 'status': {'streamStatus': 'active'}}]}),
+            200,
+            headers: jsonHeaders,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/youtube/v3/liveBroadcasts/transition' &&
+            request.url.queryParameters['broadcastStatus'] == 'live') {
+          transitionToLiveCalled = true;
+          return http.Response(
+            jsonEncode({'id': 'bc_poll_1', 'status': {'lifeCycleStatus': 'live'}}),
+            200,
+            headers: jsonHeaders,
+          );
+        }
+        return http.Response('Not Found', 404);
+      });
+
+      final yt = YouTubeBroadcastProvider(
+        authService: _FakeYouTubeAuthService(),
+        apiService: YouTubeLiveApiService(httpClient: mockClient),
+        statusPollInterval: const Duration(hours: 1),
+      );
+      final streamer = StreamerProvider();
+
+      await yt.signIn();
+      await yt.createBroadcast(
+        request: YouTubeBroadcastCreateRequest(title: 'Mecz'),
+        streamerProvider: streamer,
+      );
+      yt.markStreamStarted();
+      // Poczekaj na pierwszy poll wywołany automatycznie przez markStreamStarted()
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(pollStep, greaterThanOrEqualTo(1));
+      expect(transitionToLiveCalled, isFalse);
+
+      // Drugi poll: streamStatus == active + ready -> wymusza transition(live)
+      await yt.pollBroadcastStatusOnce();
+      expect(transitionToLiveCalled, isTrue);
+
+      // Trzeci poll: potwierdza lifeCycleStatus == live i zatrzymuje polling
+      await yt.pollBroadcastStatusOnce();
+      expect(yt.isConfirmedLiveOnYouTube, isTrue);
+
+      streamer.dispose();
+      yt.dispose();
+    });
   });
 }

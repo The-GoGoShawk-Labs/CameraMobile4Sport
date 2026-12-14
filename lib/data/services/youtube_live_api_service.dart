@@ -169,6 +169,90 @@ class YouTubeLiveApiService {
     );
   }
 
+  /// Pobiera aktualny stan transmisji (`lifeCycleStatus`) i powiązanego strumienia
+  /// (`streamStatus`) po stronie YouTube (2 jednostki kwoty).
+  Future<YouTubeBroadcastHealthStatus> fetchBroadcastAndStreamStatus({
+    required String accessToken,
+    required String broadcastId,
+    required String streamId,
+  }) async {
+    final cleanBroadcastId = broadcastId.trim();
+    final cleanStreamId = streamId.trim();
+    if (cleanBroadcastId.isEmpty || cleanStreamId.isEmpty) {
+      throw const YouTubeApiException(
+        'Brak identyfikatora transmisji lub strumienia do sprawdzenia statusu.',
+      );
+    }
+
+    final broadcastUri = _buildSecureUri(
+      '/liveBroadcasts',
+      {'part': 'status', 'id': cleanBroadcastId},
+    );
+    final streamUri = _buildSecureUri(
+      '/liveStreams',
+      {'part': 'status', 'id': cleanStreamId},
+    );
+
+    final broadcastJson = await _sendJson(
+      method: 'GET',
+      uri: broadcastUri,
+      accessToken: accessToken,
+    );
+    final streamJson = await _sendJson(
+      method: 'GET',
+      uri: streamUri,
+      accessToken: accessToken,
+    );
+
+    String lifeCycleStatus = 'ready';
+    final bItems = broadcastJson['items'];
+    if (bItems is List && bItems.isNotEmpty && bItems.first is Map) {
+      final status = (bItems.first as Map)['status'];
+      if (status is Map && status['lifeCycleStatus'] is String) {
+        lifeCycleStatus = (status['lifeCycleStatus'] as String).trim();
+      }
+    }
+
+    String streamStatus = 'inactive';
+    final sItems = streamJson['items'];
+    if (sItems is List && sItems.isNotEmpty && sItems.first is Map) {
+      final status = (sItems.first as Map)['status'];
+      if (status is Map && status['streamStatus'] is String) {
+        streamStatus = (status['streamStatus'] as String).trim();
+      }
+    }
+
+    return YouTubeBroadcastHealthStatus(
+      lifeCycleStatus: lifeCycleStatus,
+      streamStatus: streamStatus,
+      checkedAtUtc: DateTime.now().toUtc(),
+    );
+  }
+
+  /// Awaryjnie przełącza transmisję na stan `live`, gdy strumień jest już `active`,
+  /// a auto-start YouTube nadal utrzymuje transmisję w stanie `ready`.
+  Future<void> transitionBroadcastToLive({
+    required String accessToken,
+    required String broadcastId,
+  }) async {
+    final cleanId = broadcastId.trim();
+    if (cleanId.isEmpty) return;
+    final uri = _buildSecureUri(
+      '/liveBroadcasts/transition',
+      {
+        'broadcastStatus': 'live',
+        'id': cleanId,
+        'part': 'id,status',
+      },
+    );
+    try {
+      await _sendJson(method: 'POST', uri: uri, accessToken: accessToken);
+    } on YouTubeApiException catch (e) {
+      if (e.isRedundantTransition) return;
+      rethrow;
+    }
+  }
+
   /// Krok 7: Definitywnie kończy transmisję na YouTube (`broadcastStatus=complete`)
   /// i uruchamia jej archiwizację jako VOD na kanale.
   Future<void> completeBroadcast({
@@ -250,6 +334,9 @@ class YouTubeLiveApiService {
       'contentDetails': <String, dynamic>{
         'enableAutoStart': request.enableAutoStart,
         'enableAutoStop': request.enableAutoStop,
+        'monitorStream': <String, dynamic>{
+          'enableMonitorStream': false,
+        },
         'latencyPreference': request.latencyPreference.apiValue,
         'enableDvr': true,
       },

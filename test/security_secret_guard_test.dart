@@ -96,13 +96,15 @@ void main() {
       expect(exampleContent, isNot(contains('GOCSPX-')));
     });
 
-    test('SEC-3: RootEncoderLiveStreamService.kt does not silently downgrade RTMPS to RTMP', () {
+    test('SEC-3: RootEncoderLiveStreamService.kt does not silently downgrade RTMPS to RTMP and enforces IPv4 + TLS :443', () {
       final ktSource = File(
         'android/app/src/main/kotlin/com/goshawk/volleylive/stream/RootEncoderLiveStreamService.kt',
       ).readAsStringSync();
       expect(ktSource, isNot(contains('a.rtmp.youtube.com')));
       expect(ktSource, isNot(contains('b.rtmp.youtube.com')));
       expect(ktSource, isNot(contains('replaceFirst("rtmps://", "rtmp://"')));
+      expect(ktSource, contains('java.net.preferIPv4Stack'));
+      expect(ktSource, contains('rtmps://\$host:\$port\$suffix'));
     });
 
     test('AndroidManifest and Gradle keep AppAuth PKCE redirect compatible and secure', () {
@@ -282,6 +284,24 @@ void main() {
           '123456789012-abc123def456.apps.googleusercontent.com',
         ),
         isTrue,
+      );
+    });
+
+    test('RootEncoderLiveStreamService sanitizes RTMP URL logs and enables compatible AAC audio for YouTube Live', () {
+      final serviceFile = File(
+        'android/app/src/main/kotlin/com/goshawk/volleylive/stream/RootEncoderLiveStreamService.kt',
+      );
+      expect(serviceFile.existsSync(), isTrue);
+      final content = serviceFile.readAsStringSync();
+      expect(content, isNot(contains(r'RTMP connection started: $url')));
+      expect(content, contains(r'RTMP connection started: ${sanitizeForLogs(url)}'));
+      expect(
+        content,
+        isNot(contains('forceCodecType(CodecUtil.CodecType.HARDWARE, CodecUtil.CodecType.HARDWARE)')),
+      );
+      expect(
+        content,
+        contains('forceCodecType(CodecUtil.CodecType.HARDWARE, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)'),
       );
     });
   });

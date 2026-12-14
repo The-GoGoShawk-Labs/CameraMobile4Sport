@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:volleylive/core/diagnostics/stream_diagnostics_logger.dart';
 import 'package:volleylive/core/services/power_guard_service.dart';
 import 'package:volleylive/core/utils/pairing_scheme_helper.dart';
 import 'package:volleylive/data/models/p2p_message.dart';
@@ -29,6 +30,12 @@ class P2PConnectionProvider extends ChangeNotifier {
       ValueNotifier<Uint8List?>(null);
   Uint8List? _currentVideoFrame;
   DateTime? _lastVideoFrameAt;
+  int _diagRxWindowStartMs = 0;
+  int _diagRxFrames = 0;
+  int _diagRxBytes = 0;
+  int _diagRxMaxGapMs = 0;
+  int _diagRxGapsOver250 = 0;
+  int _diagRxLastFrameMs = 0;
   bool _isCameraConnected = false;
   bool _isCameraStreaming = false;
   String _remoteDeviceName = 'Realme';
@@ -142,11 +149,20 @@ class P2PConnectionProvider extends ChangeNotifier {
 
   void _initListeners() {
     _stateSub = _repository.connectionStateStream.listen((state) {
+      final prevState = _connectionState;
       _connectionState = state;
       if (state != CameraConnectionState.connected) {
+        if (_currentVideoFrame != null) {
+          StreamDiagnosticsLogger.log(
+            'P2PReceiver',
+            'rx_preview_cleared',
+            fields: {'prevState': prevState.name, 'newState': state.name},
+          );
+        }
         _currentVideoFrame = null;
         videoFrameNotifier.value = null;
         _lastVideoFrameAt = null;
+        _diagRxLastFrameMs = 0;
         _isCameraConnected = false;
         _isCameraStreaming = false;
       }
@@ -163,9 +179,56 @@ class P2PConnectionProvider extends ChangeNotifier {
     });
 
     _videoSub = _repository.incomingVideoFrames.listen((frame) {
+      final now = DateTime.now();
+      final nowMs = now.millisecondsSinceEpoch;
       final wasFirstFrame = _currentVideoFrame == null;
+      if (wasFirstFrame) {
+        StreamDiagnosticsLogger.markBroadcastStart(source: 'p2p_first_rx_frame');
+      }
+      if (_diagRxWindowStartMs == 0) {
+        _diagRxWindowStartMs = nowMs;
+      }
+      if (_diagRxLastFrameMs > 0) {
+        final gapMs = nowMs - _diagRxLastFrameMs;
+        if (gapMs > _diagRxMaxGapMs) _diagRxMaxGapMs = gapMs;
+        if (gapMs >= 250) _diagRxGapsOver250++;
+        if (gapMs >= 400) {
+          StreamDiagnosticsLogger.log(
+            'P2PReceiver',
+            'rx_frame_gap',
+            fields: {'gapMs': gapMs, 'bytes': frame.lengthInBytes, 'rttMs': _healthMetrics.latencyMs},
+          );
+        }
+      }
+      _diagRxLastFrameMs = nowMs;
+      _diagRxFrames++;
+      _diagRxBytes += frame.lengthInBytes;
+
+      final windowMs = nowMs - _diagRxWindowStartMs;
+      if (windowMs >= 2000) {
+        final rxFps = _diagRxFrames * 1000.0 / windowMs;
+        final avgBytes = _diagRxFrames > 0 ? _diagRxBytes ~/ _diagRxFrames : 0;
+        StreamDiagnosticsLogger.log(
+          'P2PReceiver',
+          'rx_video_stats',
+          fields: {
+            'rxFps': rxFps.toStringAsFixed(1),
+            'frames': _diagRxFrames,
+            'avgBytes': avgBytes,
+            'maxGapMs': _diagRxMaxGapMs,
+            'gapsOver250': _diagRxGapsOver250,
+            'rttMs': _healthMetrics.latencyMs,
+          },
+        );
+        _diagRxWindowStartMs = nowMs;
+        _diagRxFrames = 0;
+        _diagRxBytes = 0;
+        _diagRxMaxGapMs = 0;
+        _diagRxGapsOver250 = 0;
+      }
+
       _currentVideoFrame = frame;
-      _lastVideoFrameAt = DateTime.now();
+      _lastVideoFrameAt = now;
       _isCameraConnected = true;
       _isCameraStreaming = true;
       _hasStreamTimeout = false;
@@ -277,11 +340,15 @@ class P2PConnectionProvider extends ChangeNotifier {
     _serverPort = port;
     _isHost = true;
     _currentRole = role;
-    await PowerGuardService.startBroadcastGuard(
-      withCameraMic: role == DeviceRole.cameraPhoneA,
-      title: 'VolleyLive P2P — Serwer sterowania',
-      subtitle: 'Utrzymywanie ciągłego połączenia między urządzeniami',
-    );
+    try {
+      await PowerGuardService.startBroadcastGuard(
+        withCameraMic: role == DeviceRole.cameraPhoneA,
+        title: 'VolleyLive P2P — Serwer sterowania',
+        subtitle: 'Utrzymywanie ciągłego połączenia między urządzeniami',
+      );
+    } catch (e) {
+      debugPrint('[P2PConnectionProvider] startBroadcastGuard warning (host): $e');
+    }
     await _repository.hostMatchSession(
       pairingCode: pairingCode,
       role: _currentRole.idName,
@@ -303,11 +370,15 @@ class P2PConnectionProvider extends ChangeNotifier {
     _serverPort = port;
     _isHost = false;
     _currentRole = role;
-    await PowerGuardService.startBroadcastGuard(
-      withCameraMic: role == DeviceRole.cameraPhoneA,
-      title: 'VolleyLive P2P — Połączenie z kontrolerem',
-      subtitle: 'Ochrona ciągłości sterowania i transmisji meczu',
-    );
+    try {
+      await PowerGuardService.startBroadcastGuard(
+        withCameraMic: role == DeviceRole.cameraPhoneA,
+        title: 'VolleyLive P2P — Połączenie z kontrolerem',
+        subtitle: 'Ochrona ciągłości sterowania i transmisji meczu',
+      );
+    } catch (e) {
+      debugPrint('[P2PConnectionProvider] startBroadcastGuard warning (join): $e');
+    }
     await _repository.joinMatchSession(
       hostAddress: hostAddress,
       pairingCode: pairingCode,

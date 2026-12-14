@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:volleylive/core/security/log_sanitizer.dart';
 import 'package:volleylive/data/services/youtube_auth_service.dart';
@@ -24,13 +25,21 @@ class YouTubeBroadcastProvider extends ChangeNotifier {
   YouTubeSignedInAccount? _signedInAccount;
   YouTubeBroadcastInfo? _activeBroadcast;
   YouTubeBroadcastInfo? _lastCompletedBroadcast;
+  YouTubeBroadcastHealthStatus? _remoteHealthStatus;
   String? _errorMessage;
+  Timer? _statusPollTimer;
+  int _statusPollAttempts = 0;
+  int _activeButReadyCount = 0;
+  bool _isPollingStatus = false;
+  final Duration _statusPollInterval;
 
   YouTubeBroadcastProvider({
     IYouTubeAuthService? authService,
     YouTubeLiveApiService? apiService,
+    Duration statusPollInterval = const Duration(seconds: 4),
   })  : _authService = authService ?? AppAuthYouTubeAuthService(),
-        _apiService = apiService ?? YouTubeLiveApiService();
+        _apiService = apiService ?? YouTubeLiveApiService(),
+        _statusPollInterval = statusPollInterval;
 
   bool get isOAuthConfigured => _authService.isConfigured;
   bool get isSignedIn => _signedInAccount != null;
@@ -60,6 +69,9 @@ class YouTubeBroadcastProvider extends ChangeNotifier {
 
   bool get isStreamPaused => _stage == YouTubeBroadcastStage.paused;
   bool get isReadyToStart => _stage == YouTubeBroadcastStage.ready;
+  YouTubeBroadcastHealthStatus? get remoteHealthStatus => _remoteHealthStatus;
+  bool get isConfirmedLiveOnYouTube =>
+      _remoteHealthStatus?.isLiveOnYouTube ?? false;
   String? get errorMessage => _errorMessage;
 
   /// Jednorazowa inicjalizacja i ciche przywrócenie sesji OAuth z Keystore (bez otwierania przeglądarki).
@@ -127,11 +139,13 @@ class YouTubeBroadcastProvider extends ChangeNotifier {
 
   /// Wylogowanie z bieżącej sesji w aplikacji i wyczyszczenie tokenów z Keystore.
   Future<void> signOut() async {
+    _stopStatusPolling();
     _errorMessage = null;
     await _authService.signOut();
     _signedInAccount = null;
     _activeBroadcast = null;
     _lastCompletedBroadcast = null;
+    _remoteHealthStatus = null;
     _hasEverStreamedActiveBroadcast = false;
     _stage = YouTubeBroadcastStage.idle;
     notifyListeners();
@@ -139,11 +153,13 @@ class YouTubeBroadcastProvider extends ChangeNotifier {
 
   /// Całkowite cofnięcie uprawnień aplikacji (`oauth2.googleapis.com/revoke`) i czyszczenie Keystore.
   Future<void> disconnect() async {
+    _stopStatusPolling();
     _errorMessage = null;
     await _authService.disconnect();
     _signedInAccount = null;
     _activeBroadcast = null;
     _lastCompletedBroadcast = null;
+    _remoteHealthStatus = null;
     _hasEverStreamedActiveBroadcast = false;
     _stage = YouTubeBroadcastStage.idle;
     notifyListeners();
@@ -190,6 +206,7 @@ class YouTubeBroadcastProvider extends ChangeNotifier {
 
       _activeBroadcast = bundle.info;
       _lastCompletedBroadcast = null;
+      _remoteHealthStatus = null;
       _hasEverStreamedActiveBroadcast = false;
       _stage = YouTubeBroadcastStage.ready;
       return bundle.info;
@@ -212,7 +229,8 @@ class YouTubeBroadcastProvider extends ChangeNotifier {
     }
   }
 
-  /// Krok 5: Oznacza, że smartfon rozpoczął (lub wznowił) wysyłanie strumienia RTMPS.
+  /// Krok 5: Oznacza, że smartfon rozpoczął (lub wznowił) wysyłanie strumienia RTMPS
+  /// i uruchamia lekki polling statusu odbioru po stronie YouTube.
   void markStreamStarted() {
     if (_activeBroadcast == null) return;
     _hasEverStreamedActiveBroadcast = true;
@@ -220,15 +238,97 @@ class YouTubeBroadcastProvider extends ChangeNotifier {
       _stage = YouTubeBroadcastStage.streaming;
       notifyListeners();
     }
+    _startStatusPolling();
   }
 
   /// Krok 6: Oznacza, że smartfon zatrzymał wysyłanie strumienia (ZERO danych w sieci),
   /// ale transmisja pozostaje otwarta na YouTube (do wznowienia lub finalizacji w Kroku 7).
   void markStreamPaused() {
+    _stopStatusPolling();
     if (_activeBroadcast == null) return;
     if (_stage == YouTubeBroadcastStage.streaming) {
       _stage = YouTubeBroadcastStage.paused;
       notifyListeners();
+    }
+  }
+
+  void _startStatusPolling() {
+    _stopStatusPolling();
+    if (_activeBroadcast == null) return;
+    _statusPollAttempts = 0;
+    _activeButReadyCount = 0;
+    unawaited(pollBroadcastStatusOnce());
+    _statusPollTimer = Timer.periodic(_statusPollInterval, (_) {
+      unawaited(pollBroadcastStatusOnce());
+    });
+  }
+
+  void _stopStatusPolling() {
+    _statusPollTimer?.cancel();
+    _statusPollTimer = null;
+    _isPollingStatus = false;
+  }
+
+  /// Jednorazowo sprawdza status transmisji i strumienia po stronie YouTube.
+  /// Jeśli strumień jest już `active`, a transmisja nadal `ready` przez >= 2 sprawdzenia,
+  /// automatycznie wymusza przejście na `live` jako zabezpieczenie auto-startu.
+  Future<void> pollBroadcastStatusOnce() async {
+    final broadcast = _activeBroadcast;
+    if (broadcast == null ||
+        _stage != YouTubeBroadcastStage.streaming ||
+        _isPollingStatus) {
+      return;
+    }
+    if (_statusPollAttempts >= 15) {
+      _stopStatusPolling();
+      return;
+    }
+    _isPollingStatus = true;
+    _statusPollAttempts++;
+
+    try {
+      final token = await _authService.getValidAccessToken(
+        interactiveIfNeeded: false,
+      );
+      final status = await _apiService.fetchBroadcastAndStreamStatus(
+        accessToken: token,
+        broadcastId: broadcast.broadcastId,
+        streamId: broadcast.streamId,
+      );
+      _remoteHealthStatus = status;
+      debugPrint(
+        '[YouTubePoll] attempt=$_statusPollAttempts '
+        'lifeCycle=${status.lifeCycleStatus} '
+        'streamStatus=${status.streamStatus}',
+      );
+
+      if (status.isLiveOnYouTube) {
+        _stopStatusPolling();
+      } else if (status.isStreamActiveOnYouTube && status.isReadyOnYouTube) {
+        _activeButReadyCount++;
+        if (_activeButReadyCount >= 2) {
+          try {
+            debugPrint(
+              '[YouTubePoll] Stream active while ready -> triggering fallback transition(live)',
+            );
+            await _apiService.transitionBroadcastToLive(
+              accessToken: token,
+              broadcastId: broadcast.broadcastId,
+            );
+          } catch (e) {
+            debugPrint(
+              '[YouTubePoll] Fallback transition(live) warning: ${LogSanitizer.sanitize(e.toString())}',
+            );
+          }
+        }
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint(
+        '[YouTubePoll] attempt=$_statusPollAttempts error: ${LogSanitizer.sanitize(e.toString())}',
+      );
+    } finally {
+      _isPollingStatus = false;
     }
   }
 
@@ -245,6 +345,7 @@ class YouTubeBroadcastProvider extends ChangeNotifier {
     final broadcast = _activeBroadcast;
     if (broadcast == null) return false;
 
+    _stopStatusPolling();
     _errorMessage = null;
     final previousStage = _stage;
     _stage = YouTubeBroadcastStage.finalizing;
@@ -293,6 +394,7 @@ class YouTubeBroadcastProvider extends ChangeNotifier {
 
       _lastCompletedBroadcast = broadcast;
       _activeBroadcast = null;
+      _remoteHealthStatus = null;
       _hasEverStreamedActiveBroadcast = false;
       _stage = YouTubeBroadcastStage.completed;
       notifyListeners();
@@ -358,6 +460,7 @@ class YouTubeBroadcastProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _stopStatusPolling();
     _apiService.dispose();
     super.dispose();
   }

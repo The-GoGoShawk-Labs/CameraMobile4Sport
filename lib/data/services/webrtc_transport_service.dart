@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
+import 'package:volleylive/core/diagnostics/stream_diagnostics_logger.dart';
 import 'package:volleylive/core/services/power_guard_service.dart';
 import 'package:volleylive/data/models/p2p_message.dart';
 import 'package:volleylive/data/services/local_signaling_service.dart';
@@ -38,6 +39,7 @@ class WebRtcTransportService implements IWebRtcTransportService {
 
   StreamSubscription? _signalingSub;
   StreamSubscription? _connSub;
+  StreamSubscription? _videoActivitySub;
   Timer? _healthTimer;
   Timer? _reconnectTimer;
 
@@ -47,6 +49,11 @@ class WebRtcTransportService implements IWebRtcTransportService {
   int _calculatedRttMs = 32;
   final int _droppedFrames = 0;
   DateTime? _lastFrameSentAt;
+  int _diagTxWindowStartMs = 0;
+  int _diagTxSentFrames = 0;
+  int _diagTxThrottledFrames = 0;
+  int _diagTxBytes = 0;
+  int _diagTxMaxGapMs = 0;
 
   bool _isClientMode = false;
   bool _intentionalClose = false;
@@ -124,12 +131,46 @@ class WebRtcTransportService implements IWebRtcTransportService {
   @override
   void sendVideoFrame(Uint8List frameBytes) {
     final now = DateTime.now();
-    if (_lastFrameSentAt != null &&
-        now.difference(_lastFrameSentAt!) < _minFrameInterval) {
-      return; // Throttling podglądu P2P do maksymalnie 15 FPS
+    final nowMs = now.millisecondsSinceEpoch;
+    if (_diagTxWindowStartMs == 0) {
+      _diagTxWindowStartMs = nowMs;
+    }
+    if (_lastFrameSentAt != null) {
+      final gapMs = now.difference(_lastFrameSentAt!).inMilliseconds;
+      if (gapMs < _minFrameInterval.inMilliseconds) {
+        _diagTxThrottledFrames++;
+        return; // Throttling podglądu P2P do maksymalnie ~30 FPS
+      }
+      if (gapMs > _diagTxMaxGapMs) _diagTxMaxGapMs = gapMs;
     }
     _lastFrameSentAt = now;
+    _diagTxSentFrames++;
+    _diagTxBytes += frameBytes.lengthInBytes;
     _signalingService.sendVideoFrame(frameBytes);
+
+    final windowMs = nowMs - _diagTxWindowStartMs;
+    if (windowMs >= 2000) {
+      final fps = _diagTxSentFrames * 1000.0 / windowMs;
+      final kbps = (_diagTxBytes * 8.0) / windowMs;
+      StreamDiagnosticsLogger.log(
+        'P2PTransport',
+        'tx_video_stats',
+        fields: {
+          'fps': fps.toStringAsFixed(1),
+          'sent': _diagTxSentFrames,
+          'throttled': _diagTxThrottledFrames,
+          'kbps': kbps.toStringAsFixed(0),
+          'maxGapMs': _diagTxMaxGapMs,
+          'rttMs': _calculatedRttMs,
+          'clients': _signalingService.clientCount,
+        },
+      );
+      _diagTxWindowStartMs = nowMs;
+      _diagTxSentFrames = 0;
+      _diagTxThrottledFrames = 0;
+      _diagTxBytes = 0;
+      _diagTxMaxGapMs = 0;
+    }
   }
 
   @override
@@ -190,6 +231,11 @@ class WebRtcTransportService implements IWebRtcTransportService {
     _signalingSub?.cancel();
     _signalingSub = _signalingService.incomingMessages.listen((msg) {
       _handleIncomingP2PMessage(msg);
+    });
+
+    _videoActivitySub?.cancel();
+    _videoActivitySub = _signalingService.incomingVideoFrames.listen((_) {
+      _lastPeerActivityAt = DateTime.now();
     });
 
     _connSub?.cancel();
@@ -271,6 +317,19 @@ class WebRtcTransportService implements IWebRtcTransportService {
   }
 
   void _setState(CameraConnectionState state) {
+    if (_currentState != state) {
+      StreamDiagnosticsLogger.log(
+        'P2PTransport',
+        'conn_state_change',
+        fields: {
+          'role': _role,
+          'from': _currentState.name,
+          'to': state.name,
+          'isClient': _isClientMode,
+          'rttMs': _calculatedRttMs,
+        },
+      );
+    }
     _currentState = state;
     if (!_stateController.isClosed) {
       _stateController.add(state);
@@ -286,6 +345,15 @@ class WebRtcTransportService implements IWebRtcTransportService {
             _lastPeerActivityAt != null &&
             DateTime.now().difference(_lastPeerActivityAt!) > _heartbeatTimeout) {
           debugPrint('[WebRtcTransportService] Heartbeat ACK watchdog timeout -> reconnecting WebSocket');
+          StreamDiagnosticsLogger.log(
+            'P2PTransport',
+            'heartbeat_watchdog_timeout',
+            fields: {
+              'sinceLastPeerMsgMs': DateTime.now().difference(_lastPeerActivityAt!).inMilliseconds,
+              'timeoutMs': _heartbeatTimeout.inMilliseconds,
+              'role': _role,
+            },
+          );
           unawaited(_triggerWatchdogReconnect());
           return;
         }
@@ -370,6 +438,7 @@ class WebRtcTransportService implements IWebRtcTransportService {
     _healthTimer = null;
     _signalingSub?.cancel();
     _connSub?.cancel();
+    _videoActivitySub?.cancel();
     await _signalingService.disconnect();
     await _signalingService.stopServer();
     _setState(CameraConnectionState.disconnected);

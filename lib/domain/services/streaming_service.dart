@@ -236,7 +236,11 @@ class StreamingService implements IStreamingService {
 
     if (hardwareStarted) {
       _lastErrorMessage = null;
-      _setState(StreamingState.live);
+      // Pozostajemy w stanie `connecting` aż natywny callback `CONNECTED` z RootEncoder
+      // potwierdzi rzeczywiste nawiązanie sesji RTMPS z serwerem (zapobiega fałszywemu LIVE).
+      if (_currentState != StreamingState.live) {
+        _setState(StreamingState.connecting);
+      }
       return true;
     }
 

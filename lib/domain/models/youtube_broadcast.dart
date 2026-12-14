@@ -225,6 +225,35 @@ class YouTubeBroadcastInfo {
       'https://studio.youtube.com/video/$broadcastId/livestreaming';
 }
 
+/// Stan transmisji i strumienia raportowany bezpośrednio przez YouTube Live Streaming API.
+class YouTubeBroadcastHealthStatus {
+  /// `ready`, `testing`, `liveStarting`, `live`, `complete`, `revoked`
+  final String lifeCycleStatus;
+
+  /// `created`, `ready`, `active`, `inactive`, `error`
+  final String streamStatus;
+
+  final DateTime checkedAtUtc;
+
+  const YouTubeBroadcastHealthStatus({
+    required this.lifeCycleStatus,
+    required this.streamStatus,
+    required this.checkedAtUtc,
+  });
+
+  bool get isLiveOnYouTube => lifeCycleStatus == 'live';
+  bool get isStartingOnYouTube => lifeCycleStatus == 'liveStarting';
+  bool get isReadyOnYouTube => lifeCycleStatus == 'ready';
+  bool get isStreamActiveOnYouTube => streamStatus == 'active';
+
+  String get displayLabel {
+    if (isLiveOnYouTube) return '● NA ŻYWO NA YOUTUBE';
+    if (isStartingOnYouTube) return 'YouTube przełącza na LIVE...';
+    if (isStreamActiveOnYouTube) return 'YouTube odbiera obraz — uruchamianie LIVE...';
+    return 'Wysyłanie strumienia — oczekiwanie na odbiór w YouTube...';
+  }
+}
+
 /// Tymczasowy wynik utworzenia i powiązania transmisji zwracany przez API.
 /// Pole [transientStreamKey] należy natychmiast zapisać w `SecureStorageService`
 /// i nigdy nie utrwalać w `SharedPreferences`, modelach UI ani logach.

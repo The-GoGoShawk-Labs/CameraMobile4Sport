@@ -74,6 +74,7 @@ class YouTubeBroadcastCreatorCard extends StatefulWidget {
   final Future<void> Function()? onStopStreamRequested;
   final Future<void> Function()? onStopActiveStreamForFinalize;
   final bool isStreamCurrentlyLive;
+  final bool canStartStreamDirectly;
 
   const YouTubeBroadcastCreatorCard({
     super.key,
@@ -82,6 +83,7 @@ class YouTubeBroadcastCreatorCard extends StatefulWidget {
     this.onStopStreamRequested,
     this.onStopActiveStreamForFinalize,
     this.isStreamCurrentlyLive = false,
+    this.canStartStreamDirectly = true,
   });
 
   @override
@@ -633,9 +635,13 @@ class _YouTubeBroadcastCreatorCardState
                   size: 18,
                 ),
                 const SizedBox(width: 4),
-                Text(
-                  'Opcje zaawansowane ($resLabel • $fpsLabel • ${_latencyPreference.label})',
-                  style: const TextStyle(color: Colors.white54, fontSize: 10.5),
+                Expanded(
+                  child: Text(
+                    'Opcje zaawansowane ($resLabel • $fpsLabel • ${_latencyPreference.label})',
+                    style: const TextStyle(color: Colors.white54, fontSize: 10.5),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
                 ),
               ],
             ),
@@ -735,20 +741,26 @@ class _YouTubeBroadcastCreatorCardState
         yt.stage == YouTubeBroadcastStage.streaming;
     final isPaused = !isStreaming && yt.stage == YouTubeBroadcastStage.paused;
     final isFinalizing = yt.isFinalizingBroadcast;
+    final remoteHealth = yt.remoteHealthStatus;
+    final streamErr = streamer.streamingErrorMessage;
 
     final statusColor = isStreaming
         ? AppTheme.redLive
         : (isPaused ? AppTheme.amberAccent : AppTheme.greenLive);
     final statusTitle = isStreaming
-        ? '● NA ŻYWO — WYSYŁANIE STRUMIENIA'
+        ? (remoteHealth?.displayLabel ?? '● WYSYŁANIE STRUMIENIA DO YOUTUBE...')
         : (isPaused
               ? 'STRUMIEŃ ZATRZYMANY • YOUTUBE OTWARTY'
               : 'UTWORZONO TRANSMISJĘ — GOTOWA DO STARTU');
     final statusSubtitle = isStreaming
-        ? 'Naciśnij STOP, aby wstrzymać wysyłanie obrazu bez zamykania transmisji na YouTube.'
+        ? (remoteHealth?.isLiveOnYouTube == true
+              ? 'Obraz dociera do YouTube. Naciśnij STOP, aby wstrzymać wysyłanie bez zamykania transmisji.'
+              : 'Trwa przesył strumienia RTMPS. YouTube automatycznie przełączy transmisję na LIVE po wykryciu obrazu.')
         : (isPaused
               ? 'Strumień wideo nie jest wysyłany. Możesz wznowić nadawanie lub zakończyć transmisję na YouTube.'
-              : 'Strumień jeszcze nie jest wysyłany. Naciśnij START, aby rozpocząć nadawanie.');
+              : (widget.canStartStreamDirectly
+                    ? 'Strumień jeszcze nie jest wysyłany. Naciśnij START, aby rozpocząć nadawanie.'
+                    : 'Transmisja gotowa! Wejdź do ekranu Kamery lub Sędziego i naciśnij START, aby wysłać obraz.'));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -815,9 +827,20 @@ class _YouTubeBroadcastCreatorCardState
                 ],
               ),
               const Text(
-                'Szyfrowany RTMPS (TLS) • Klucz bezpiecznie w Android Keystore',
+                'Szyfrowany RTMPS (TLS :443) • Klucz bezpiecznie w Android Keystore',
                 style: TextStyle(color: Colors.white54, fontSize: 10),
               ),
+              if (streamErr != null && streamErr.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Błąd enkodera: $streamErr',
+                  style: const TextStyle(
+                    color: Color(0xFFFF8A80),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -837,13 +860,24 @@ class _YouTubeBroadcastCreatorCardState
             onPressed: isFinalizing
                 ? null
                 : () async {
+                    if (!widget.canStartStreamDirectly) {
+                      Navigator.pop(context, false);
+                      return;
+                    }
                     if (widget.onStartStreamRequested != null) {
                       await widget.onStartStreamRequested!();
                     }
                   },
-            icon: const Icon(Icons.play_arrow_rounded, size: 22),
+            icon: Icon(
+              widget.canStartStreamDirectly
+                  ? Icons.play_arrow_rounded
+                  : Icons.videocam_rounded,
+              size: 22,
+            ),
             label: Text(
-              isPaused ? 'WZNÓW STRUMIEŃ (START)' : 'START TRANSMISJI',
+              !widget.canStartStreamDirectly
+                  ? 'GOTOWE — WEJDŹ W KAMERĘ I START'
+                  : (isPaused ? 'WZNÓW STRUMIEŃ (START)' : 'START TRANSMISJI'),
               style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
             ),
           )

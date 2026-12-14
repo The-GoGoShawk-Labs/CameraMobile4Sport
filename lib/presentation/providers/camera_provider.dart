@@ -4,6 +4,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:volleylive/core/diagnostics/stream_diagnostics_logger.dart';
 import 'package:volleylive/core/services/power_guard_service.dart';
 import 'package:volleylive/core/services/video_storage_service.dart';
 import 'package:volleylive/core/utils/camera_frame_converter.dart';
@@ -280,7 +281,13 @@ class CameraProvider extends ChangeNotifier {
   /// Zwalnia sesję Camera2/CameraX (CameraId-0) przed przejęciem jej przez natywny koder sprzętowy,
   /// eliminując deadlock na poziomie HAL w trybie pojedynczego smartfonu.
   Future<void> releaseCameraForExternalStreamer() async {
+    final startMs = DateTime.now().millisecondsSinceEpoch;
     final controller = _cameraController;
+    StreamDiagnosticsLogger.log(
+      'CameraProvider',
+      'release_camera_for_native',
+      fields: {'hadController': controller != null, 'wasStreamingFrames': _isStreamingFrames},
+    );
     _isCameraInitialized = false;
     _isStreamingFrames = false;
     _cameraController = null;
@@ -296,6 +303,11 @@ class CameraProvider extends ChangeNotifier {
       } catch (_) {}
       await Future.delayed(const Duration(milliseconds: 300));
     }
+    StreamDiagnosticsLogger.log(
+      'CameraProvider',
+      'release_camera_done',
+      fields: {'durationMs': DateTime.now().millisecondsSinceEpoch - startMs},
+    );
   }
 
   Future<void> initializeCamera() async {
@@ -310,10 +322,21 @@ class CameraProvider extends ChangeNotifier {
     final nativeBridge = NativeStreamBurnerBridge();
     if (nativeBridge.isStreaming || nativeBridge.isRecording) {
       debugPrint('[CameraProvider] NativeStreamBurnerBridge is currently active (streaming or recording). Skipping CameraX initialization to prevent CameraDevice collision.');
+      StreamDiagnosticsLogger.log(
+        'CameraProvider',
+        'init_camera_skipped_native_active',
+        fields: {'isStreaming': nativeBridge.isStreaming, 'isRecording': nativeBridge.isRecording},
+      );
       return;
     }
 
     _isInitializingCamera = true;
+    final initStartMs = DateTime.now().millisecondsSinceEpoch;
+    StreamDiagnosticsLogger.log(
+      'CameraProvider',
+      'init_camera_start',
+      fields: {'res': _settings.resolution.label, 'fps': _settings.fps.fps},
+    );
     try {
       final prev = _cameraController;
       _cameraController = null;
@@ -419,6 +442,15 @@ class CameraProvider extends ChangeNotifier {
       }
 
       notifyListeners();
+      StreamDiagnosticsLogger.log(
+        'CameraProvider',
+        'init_camera_done',
+        fields: {
+          'durationMs': DateTime.now().millisecondsSinceEpoch - initStartMs,
+          'res': _settings.resolution.label,
+          'isLiveTransmitting': _isLiveTransmitting,
+        },
+      );
     } catch (e) {
       _isSimulationMode = true;
       _isCameraInitialized = false;
@@ -464,6 +496,12 @@ class CameraProvider extends ChangeNotifier {
 
     final description = previous.description;
     final previousPreset = previous.resolutionPreset;
+    final reinitStartMs = DateTime.now().millisecondsSinceEpoch;
+    StreamDiagnosticsLogger.log(
+      'CameraProvider',
+      'prepare_camera_reinit_start',
+      fields: {'prevPreset': previousPreset.name, 'desiredPreset': desiredPreset.name},
+    );
     _isCameraInitialized = false;
     _cameraController = null;
     notifyListeners();
@@ -501,6 +539,14 @@ class CameraProvider extends ChangeNotifier {
         _startImageStreamLoop(p2pProvider);
       }
       notifyListeners();
+      StreamDiagnosticsLogger.log(
+        'CameraProvider',
+        'prepare_camera_reinit_done',
+        fields: {
+          'durationMs': DateTime.now().millisecondsSinceEpoch - reinitStartMs,
+          'preset': desiredPreset.name,
+        },
+      );
       return true;
     } catch (e) {
       _cameraErrorMessage = 'Nie udało się zastosować profilu kamery: $e';
@@ -534,6 +580,16 @@ class CameraProvider extends ChangeNotifier {
   }) async {
     _activeP2pProvider = p2pProvider;
     _isLiveTransmitting = true;
+    StreamDiagnosticsLogger.markBroadcastStart(source: 'camera_startLiveTransmission');
+    StreamDiagnosticsLogger.log(
+      'CameraProvider',
+      'p2p_live_tx_start',
+      fields: {
+        'role': p2pProvider.currentRole.idName,
+        'connState': p2pProvider.connectionState.name,
+        'camInit': _isCameraInitialized,
+      },
+    );
     notifyListeners();
 
     debugPrint(
@@ -625,22 +681,44 @@ class CameraProvider extends ChangeNotifier {
         }
         _isStreamingFrames = true;
         int frameCounter = 0;
+        int diagWindowStartMs = DateTime.now().millisecondsSinceEpoch;
+        int diagDelivered = 0;
+        int diagSkippedInterval = 0;
+        int diagSkippedBusy = 0;
+        int diagNullJpeg = 0;
+        int diagConvertSumMs = 0;
+        int diagConvertMaxMs = 0;
+        int diagBytesSum = 0;
+        int diagLastSentMs = 0;
+        int diagMaxGapMs = 0;
         debugPrint(
           '[CameraProvider] Image stream loop started (fps=${_settings.fps.fps}, '
-          'quality=${_isLiveTransmitting ? 62 : 75})',
+          'quality=${_isLiveTransmitting ? 52 : 75})',
+        );
+        StreamDiagnosticsLogger.log(
+          'CameraProvider',
+          'image_stream_loop_start',
+          fields: {'targetFps': _settings.fps.fps, 'liveTx': _isLiveTransmitting},
         );
         controller.startImageStream((CameraImage image) async {
           if (!_isLiveTransmitting && !_isProgramPreviewCaptureEnabled) return;
 
           final now = DateTime.now().millisecondsSinceEpoch;
-          const minFrameIntervalMs = 35;
-          if (now - _lastFrameTimestamp < minFrameIntervalMs) return;
-          if (_isConvertingFrame) return;
+          final minFrameIntervalMs = _isLiveTransmitting ? 66 : 35;
+          if (now - _lastFrameTimestamp < minFrameIntervalMs) {
+            diagSkippedInterval++;
+            return;
+          }
+          if (_isConvertingFrame) {
+            diagSkippedBusy++;
+            return;
+          }
 
           _isConvertingFrame = true;
           _lastFrameTimestamp = now;
 
           try {
+            final convertStartMs = DateTime.now().millisecondsSinceEpoch;
             final rotationDegrees = CameraFrameConverter.computeRotationDegrees(
               sensorOrientation: controller.description.sensorOrientation,
               lensDirection: controller.description.lensDirection,
@@ -651,12 +729,30 @@ class CameraProvider extends ChangeNotifier {
                 CameraLensDirection.front;
             final jpeg = await CameraFrameConverter.convertYuvToJpeg(
               image,
-              quality: _isLiveTransmitting ? 62 : 75,
+              quality: _isLiveTransmitting ? 52 : 75,
               rotationDegrees: rotationDegrees,
               mirrorHorizontal: mirrorHorizontal,
             );
+            final convertDoneMs = DateTime.now().millisecondsSinceEpoch;
+            final convertMs = convertDoneMs - convertStartMs;
             if (jpeg != null) {
               frameCounter++;
+              diagDelivered++;
+              diagConvertSumMs += convertMs;
+              if (convertMs > diagConvertMaxMs) diagConvertMaxMs = convertMs;
+              diagBytesSum += jpeg.lengthInBytes;
+              if (diagLastSentMs > 0) {
+                final gapMs = convertDoneMs - diagLastSentMs;
+                if (gapMs > diagMaxGapMs) diagMaxGapMs = gapMs;
+                if (gapMs >= 300) {
+                  StreamDiagnosticsLogger.log(
+                    'CameraProvider',
+                    'image_stream_frame_gap',
+                    fields: {'gapMs': gapMs, 'convertMs': convertMs, 'bytes': jpeg.lengthInBytes},
+                  );
+                }
+              }
+              diagLastSentMs = convertDoneMs;
               if (_isLiveTransmitting) {
                 final targetP2p = _activeP2pProvider ?? p2pProvider ?? effectiveP2p;
                 targetP2p?.broadcastVideoFrame(jpeg);
@@ -678,11 +774,44 @@ class CameraProvider extends ChangeNotifier {
                 }
                 notifyListeners();
               }
-            } else if (frameCounter == 0) {
-              debugPrint(
-                '[CameraProvider] Warning: Frame conversion returned null '
-                '(planes=${image.planes.length}, format=${image.format.group})',
+            } else {
+              diagNullJpeg++;
+              if (frameCounter == 0) {
+                debugPrint(
+                  '[CameraProvider] Warning: Frame conversion returned null '
+                  '(planes=${image.planes.length}, format=${image.format.group})',
+                );
+              }
+            }
+            final windowElapsedMs = convertDoneMs - diagWindowStartMs;
+            if (windowElapsedMs >= 2000) {
+              final fps = diagDelivered * 1000.0 / windowElapsedMs;
+              final avgConv = diagDelivered > 0 ? diagConvertSumMs ~/ diagDelivered : 0;
+              final avgBytes = diagDelivered > 0 ? diagBytesSum ~/ diagDelivered : 0;
+              StreamDiagnosticsLogger.log(
+                'CameraProvider',
+                'image_stream_stats',
+                fields: {
+                  'fps': fps.toStringAsFixed(1),
+                  'delivered': diagDelivered,
+                  'skipInterval': diagSkippedInterval,
+                  'skipBusy': diagSkippedBusy,
+                  'nullJpeg': diagNullJpeg,
+                  'avgConvMs': avgConv,
+                  'maxConvMs': diagConvertMaxMs,
+                  'maxGapMs': diagMaxGapMs,
+                  'avgBytes': avgBytes,
+                },
               );
+              diagWindowStartMs = convertDoneMs;
+              diagDelivered = 0;
+              diagSkippedInterval = 0;
+              diagSkippedBusy = 0;
+              diagNullJpeg = 0;
+              diagConvertSumMs = 0;
+              diagConvertMaxMs = 0;
+              diagBytesSum = 0;
+              diagMaxGapMs = 0;
             }
           } catch (e) {
             debugPrint('[CameraProvider] Frame conversion warning: $e');
@@ -834,6 +963,7 @@ class CameraProvider extends ChangeNotifier {
 
   Future<void> switchCamera() async {
     if (_availableCameras.length <= 1) return;
+    final initStartMs = DateTime.now().millisecondsSinceEpoch;
     final currentDirection =
         _currentCameraDesc?.lensDirection ?? CameraLensDirection.back;
     final targetDirection = currentDirection == CameraLensDirection.back
@@ -878,6 +1008,15 @@ class CameraProvider extends ChangeNotifier {
         _startImageStreamLoop(_activeP2pProvider);
       }
       notifyListeners();
+      StreamDiagnosticsLogger.log(
+        'CameraProvider',
+        'init_camera_done',
+        fields: {
+          'durationMs': DateTime.now().millisecondsSinceEpoch - initStartMs,
+          'res': _settings.resolution.label,
+          'isLiveTransmitting': _isLiveTransmitting,
+        },
+      );
     } catch (e) {
       _cameraErrorMessage = 'Błąd przełączania kamery: $e';
       notifyListeners();

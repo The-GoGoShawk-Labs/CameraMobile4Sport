@@ -135,7 +135,7 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
                             backgroundColor: Colors.transparent,
                             isScrollControlled: true,
                             useRootNavigator: true,
-                            builder: (_) => const StreamSettingsModal(),
+                            builder: (_) => const StreamSettingsModal(canStartStreamDirectly: false),
                           ),
                         ),
                         const SizedBox(width: 2),
@@ -879,7 +879,7 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
                           backgroundColor: Colors.transparent,
                           isScrollControlled: true,
                           useRootNavigator: true,
-                          builder: (_) => const StreamSettingsModal(),
+                          builder: (_) => const StreamSettingsModal(canStartStreamDirectly: false),
                         ),
                         borderRadius: BorderRadius.circular(10),
                         child: Container(

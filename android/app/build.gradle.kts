@@ -48,7 +48,9 @@ flutter {
 
 dependencies {
     // RootEncoder (pedroSG94) for hardware MediaCodec RTMP/RTMPS streaming and OpenGL ES filters
-    implementation("com.github.pedroSG94.RootEncoder:library:2.5.4")
+    // v2.8.2+ includes multi-address TCP connect fallback (broken IPv6 -> IPv4) while preserving RTMPS TLS SNI
+    // and removes legacy unsafe TrustManager classes.
+    implementation("com.github.pedroSG94.RootEncoder:library:2.8.2")
 
     // Kotlin Coroutines & AndroidX Lifecycle
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")

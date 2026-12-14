@@ -12,7 +12,15 @@ import 'package:volleylive/presentation/providers/youtube_broadcast_provider.dar
 import 'package:volleylive/presentation/widgets/youtube_broadcast_creator_card.dart';
 
 class StreamSettingsModal extends StatefulWidget {
-  const StreamSettingsModal({super.key});
+  /// Czy ekran nadrzędny ma aktywną kamerę/enkoder i obsługuje bezpośredni start
+  /// strumienia po kliknięciu "START TRANSMISJI". Na ekranach startowych (np. ModeSelect)
+  /// ustaw `false`, aby przycisk jasno kierował użytkownika do ekranu kamery.
+  final bool canStartStreamDirectly;
+
+  const StreamSettingsModal({
+    super.key,
+    this.canStartStreamDirectly = true,
+  });
 
   @override
   State<StreamSettingsModal> createState() => _StreamSettingsModalState();
@@ -303,6 +311,7 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
               // KROKI 3-7: Uproszczony kreator YouTube Live (bez jawnego klucza RTMP)
               YouTubeBroadcastCreatorCard(
                 isStreamCurrentlyLive: isCurrentlyLive,
+                canStartStreamDirectly: widget.canStartStreamDirectly,
                 onBroadcastCreated: (info) {
                   setState(() {
                     _urlController.text = info.ingestionAddress;

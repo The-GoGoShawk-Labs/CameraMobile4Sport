@@ -96,7 +96,7 @@ class _PhoneBMatchSetupScreenState extends State<PhoneBMatchSetupScreen> {
       isScrollControlled: true,
       useRootNavigator: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => const StreamSettingsModal(),
+      builder: (_) => const StreamSettingsModal(canStartStreamDirectly: false),
     ).then((_) async {
       if (!mounted) return;
       if (p2pProvider.connectionState == CameraConnectionState.connected) {
@@ -560,7 +560,7 @@ class _PhoneBMatchSetupScreenState extends State<PhoneBMatchSetupScreen> {
                         ),
                         const SizedBox(height: 10),
                         OutlinedButton.icon(
-                          onPressed: () {
+                          onPressed: () async {
                             matchProvider.startNewMatch(
                               teamA: _teamAController.text,
                               teamB: _teamBController.text,
@@ -573,12 +573,14 @@ class _PhoneBMatchSetupScreenState extends State<PhoneBMatchSetupScreen> {
                             );
                             streamerProvider.setScoreboardStyle(_selectedStyle);
                             streamerProvider.startHostPairing(matchProvider.session.pairingCode);
-                            context.read<P2PConnectionProvider>().hostSession(
+                            await context.read<P2PConnectionProvider>().hostSession(
                               pairingCode: matchProvider.session.pairingCode,
                             );
-                            setState(() {
-                              _isMatchCreated = true;
-                            });
+                            if (mounted) {
+                              setState(() {
+                                _isMatchCreated = true;
+                              });
+                            }
                           },
                           icon: const Icon(Icons.qr_code_2, size: 18),
                           label: const Text('POKAŻ KOD QR DLA TELEFONU A', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),

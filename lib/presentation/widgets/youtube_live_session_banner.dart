@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:volleylive/core/theme/app_theme.dart';
 import 'package:volleylive/domain/models/youtube_broadcast.dart';
+import 'package:volleylive/presentation/providers/p2p_connection_provider.dart';
 import 'package:volleylive/presentation/providers/streamer_provider.dart';
 import 'package:volleylive/presentation/providers/youtube_broadcast_provider.dart';
 import 'package:volleylive/presentation/widgets/youtube_broadcast_creator_card.dart';
@@ -36,6 +37,14 @@ class YouTubeLiveSessionBanner extends StatelessWidget {
     }
   }
 
+  P2PConnectionProvider? _maybeWatchP2P(BuildContext context) {
+    try {
+      return Provider.of<P2PConnectionProvider>(context, listen: true);
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final yt = _maybeWatchYouTube(context);
@@ -44,18 +53,33 @@ class YouTubeLiveSessionBanner extends StatelessWidget {
     }
 
     final info = yt.activeBroadcast!;
-    final streamer = context.read<StreamerProvider>();
+    final streamer = context.watch<StreamerProvider>();
+    final p2p = _maybeWatchP2P(context);
+    final isDualMode = p2p != null && !p2p.isSinglePhoneMode;
+    final phoneAStatus = isDualMode ? p2p.phoneAStatus : null;
     final isStreaming =
         isStreamLive || yt.stage == YouTubeBroadcastStage.streaming;
     final isPaused = !isStreaming && yt.stage == YouTubeBroadcastStage.paused;
     final isFinalizing = yt.isFinalizingBroadcast;
+    final remoteHealth = yt.remoteHealthStatus;
+    final remoteErr = phoneAStatus?.errorMessage?.trim();
+    final streamErr = (remoteErr != null && remoteErr.isNotEmpty)
+        ? 'Phone A: $remoteErr'
+        : streamer.streamingErrorMessage;
+    final remoteBitrateKbps = phoneAStatus?.streamBitrateKbps ?? 0;
 
     final accent = isStreaming
         ? AppTheme.redLive
         : (isPaused ? AppTheme.amberAccent : AppTheme.greenLive);
     final badgeText = isStreaming
-        ? 'YT LIVE'
-        : (isPaused ? 'STRUMIEŃ STOP (YT OTWARTY)' : 'YT GOTOWY');
+        ? (remoteHealth?.isLiveOnYouTube == true
+              ? '● YT NA ŻYWO'
+              : (remoteHealth?.isStreamActiveOnYouTube == true
+                    ? 'YT ODBIERA OBRAZ...'
+                    : (isDualMode && remoteBitrateKbps > 0
+                          ? 'WYSYŁANIE ($remoteBitrateKbps kbps)...'
+                          : 'ŁĄCZENIE Z YOUTUBE...')))
+        : (isPaused ? 'STRUMIEŃ STOP (YT OTWARTY)' : 'YT GOTOWY DO STARTU');
 
     return Container(
       margin: EdgeInsets.symmetric(
@@ -94,9 +118,13 @@ class YouTubeLiveSessionBanner extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  info.title,
+                  (streamErr != null && streamErr.trim().isNotEmpty)
+                      ? streamErr
+                      : info.title,
                   style: TextStyle(
-                    color: Colors.white70,
+                    color: (streamErr != null && streamErr.trim().isNotEmpty)
+                        ? const Color(0xFFFF8A80)
+                        : Colors.white70,
                     fontSize: compact ? 9.5 : 10.5,
                   ),
                   overflow: TextOverflow.ellipsis,
