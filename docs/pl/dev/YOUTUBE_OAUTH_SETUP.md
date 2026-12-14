@@ -1,6 +1,10 @@
+<p align="right">
+  🌐 <strong>Język:</strong> <a href="../../en/dev/YOUTUBE_OAUTH_SETUP.md">English</a> | <strong>Polski</strong>
+</p>
+
 # Konfiguracja YouTube Live API (Webowy OAuth 2.0 + PKCE dla Androida) — Bez sekretów w Git
 
-Niniejszy przewodnik opisuje bezpieczną konfigurację integracji **VolleyLive** z **YouTube Live Streaming API (YouTube Data API v3)** w modelu **OAuth 2.0 + PKCE przez Chrome Custom Tabs (`flutter_appauth`)** — zgodnym ze standardem RFC 8252 i przepływem SportCam.
+Niniejszy przewodnik opisuje bezpieczną konfigurację integracji **VolleyLive** z **YouTube Live Streaming API (YouTube Data API v3)** w modelu **OAuth 2.0 + PKCE przez Chrome Custom Tabs (`flutter_appauth`)** — zgodnym ze standardem RFC 8252.
 
 ## Dlaczego to rozwiązanie jest bezpieczne?
 
