@@ -36,6 +36,7 @@ class MainActivity : FlutterActivity() {
     private val YUV_CHANNEL = "com.goshawk.volleylive/yuv_converter"
     private val LIVE_STREAM_CHANNEL = "com.goshawk.volleylive/live_stream_bridge"
     private val STREAM_EVENT_CHANNEL = "com.goshawk.volleylive/stream_events"
+    private val PREVIEW_FRAME_EVENT_CHANNEL = "com.goshawk.volleylive/preview_frames"
     private val POWER_GUARD_CHANNEL = "com.goshawk.volleylive/power_guard"
     private val MEDIA_STORAGE_CHANNEL = "com.goshawk.volleylive/media_storage"
     private val NOTIFICATION_PERMISSION_REQ_CODE = 4103
@@ -50,6 +51,9 @@ class MainActivity : FlutterActivity() {
     private var streamService: RootEncoderLiveStreamService? = null
     private var previewTextureEntry: TextureRegistry.SurfaceTextureEntry? = null
     private var eventSink: EventChannel.EventSink? = null
+    @Volatile
+    private var previewFrameSink: EventChannel.EventSink? = null
+    private val previewFrameUiPending = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile
     private var nativeMediaKeepAlive = false
     @Volatile
@@ -360,6 +364,18 @@ class MainActivity : FlutterActivity() {
                     eventSink?.success(payload)
                 }
             }
+            onPreviewJpegFrame = { jpegBytes ->
+                if (previewFrameSink != null && previewFrameUiPending.compareAndSet(false, true)) {
+                    runOnUiThread {
+                        try {
+                            previewFrameSink?.success(jpegBytes)
+                        } catch (_: Exception) {
+                        } finally {
+                            previewFrameUiPending.set(false)
+                        }
+                    }
+                }
+            }
         }
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, STREAM_EVENT_CHANNEL)
@@ -369,6 +385,17 @@ class MainActivity : FlutterActivity() {
                 }
                 override fun onCancel(arguments: Any?) {
                     eventSink = null
+                }
+            })
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, PREVIEW_FRAME_EVENT_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    previewFrameSink = events
+                }
+                override fun onCancel(arguments: Any?) {
+                    previewFrameSink = null
+                    streamService?.configureLivePreviewStream(enabled = false)
                 }
             })
 
@@ -810,6 +837,20 @@ class MainActivity : FlutterActivity() {
                                 }
                             }
                         }
+                    }
+
+                    "configureLivePreviewStream" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        val targetFps = call.argument<Int>("targetFps") ?: 10
+                        val maxWidth = call.argument<Int>("maxWidth") ?: 480
+                        val quality = call.argument<Int>("quality") ?: 42
+                        streamService?.configureLivePreviewStream(
+                            enabled = enabled,
+                            targetFps = targetFps,
+                            maxWidth = maxWidth,
+                            quality = quality
+                        )
+                        result.success(true)
                     }
 
                     else -> result.notImplemented()

@@ -56,6 +56,10 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
   StreamSubscription<P2PMessage>? _remoteCommandSub;
   Future<void> _remoteCommandQueue = Future<void>.value();
   Timer? _nativeP2pPreviewTimer;
+  StreamSubscription<Uint8List>? _nativePreviewFrameSub;
+  bool _nativePreviewStreamEnabled = false;
+  int _nativePreviewEnabledAtMs = 0;
+  int _lastPboFrameReceivedMs = 0;
   bool _isCapturingNativeFrame = false;
   bool _isRestoringCamera = false;
   bool _isTransitioningNativeStream = false;
@@ -166,6 +170,7 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
         final currentP2p = context.read<P2PConnectionProvider>();
         final currentCamera = context.read<CameraProvider>();
         final currentStreamer = context.read<StreamerProvider>();
+        _syncNativePreviewStreamState(currentP2p, currentStreamer);
         final nativeBusy = NativeStreamBurnerBridge().isStreaming ||
             NativeStreamBurnerBridge().isRecording ||
             currentStreamer.streamingState == StreamingState.live ||
@@ -183,8 +188,53 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
       p2p.addListener(_p2pListener!);
       _emitPhoneAStatusSync(force: true);
 
-      // Pętla podglądu P2P podczas aktywnego natywnego streamingu/nagrywania RootEncoder
-      // (co 500 ms i w małej rozdzielczości 480px, aby glReadPixels nie dławił wątku OpenGL enkodera)
+      // Subskrypcja push dla podglądu P2P 10 FPS z filtra GPU FBO + async PBO w RootEncoder
+      _nativePreviewFrameSub?.cancel();
+      int diagPboWindowStartMs = DateTime.now().millisecondsSinceEpoch;
+      int diagPboSent = 0;
+      int diagPboTotalBytes = 0;
+      _nativePreviewFrameSub = NativeStreamBurnerBridge().livePreviewFrames.listen(
+        (Uint8List jpeg) {
+          if (!mounted || jpeg.isEmpty) return;
+          final currentStreamer = context.read<StreamerProvider>();
+          if (currentStreamer.streamingState == StreamingState.connecting) {
+            return;
+          }
+          final currentP2p = context.read<P2PConnectionProvider>();
+          if (currentP2p.isSinglePhoneMode ||
+              currentP2p.connectionState != CameraConnectionState.connected) {
+            return;
+          }
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          _lastPboFrameReceivedMs = nowMs;
+          currentP2p.broadcastVideoFrame(jpeg);
+          diagPboSent++;
+          diagPboTotalBytes += jpeg.lengthInBytes;
+          final windowMs = nowMs - diagPboWindowStartMs;
+          if (windowMs >= 5000) {
+            StreamDiagnosticsLogger.log(
+              'PhoneACamera',
+              'native_p2p_pbo_stats',
+              fields: {
+                'fps': (diagPboSent * 1000.0 / windowMs).toStringAsFixed(1),
+                'sent': diagPboSent,
+                'avgBytes': diagPboSent > 0 ? diagPboTotalBytes ~/ diagPboSent : 0,
+                'streamState': currentStreamer.streamingState.name,
+              },
+            );
+            diagPboWindowStartMs = nowMs;
+            diagPboSent = 0;
+            diagPboTotalBytes = 0;
+          }
+        },
+        onError: (Object err) {
+          debugPrint('[PhoneACameraScreen] livePreviewFrames stream error: $err');
+        },
+      );
+      _syncNativePreviewStreamState(p2p, streamer);
+
+      // Watchdog + fallback dla starszych urządzeń bez OpenGL ES 3.0 PBO:
+      // synchronizuje stan filtra PBO (10 fps) i przejmuje podgląd tylko jeśli przez > 2.5 s nie przyszła żadna klatka PBO.
       _nativeP2pPreviewTimer?.cancel();
       int diagNativeWindowStartMs = DateTime.now().millisecondsSinceEpoch;
       int diagNativeSent = 0;
@@ -195,20 +245,30 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
       int diagNativeMaxMs = 0;
       _nativeP2pPreviewTimer = Timer.periodic(const Duration(milliseconds: 500), (_) async {
         if (!mounted) return;
-        if (_isCapturingNativeFrame) {
-          diagNativeSkipBusy++;
-          return;
-        }
+        final currentStreamer = context.read<StreamerProvider>();
+        final currentP2p = context.read<P2PConnectionProvider>();
+        _syncNativePreviewStreamState(currentP2p, currentStreamer);
+
         final bridge = NativeStreamBurnerBridge();
         if (!bridge.isStreaming && !bridge.isRecording) return;
-        final currentStreamer = context.read<StreamerProvider>();
         if (currentStreamer.streamingState == StreamingState.connecting) {
           diagNativeSkipConnecting++;
           return;
         }
-        final currentP2p = context.read<P2PConnectionProvider>();
         if (currentP2p.isSinglePhoneMode ||
             currentP2p.connectionState != CameraConnectionState.connected) {
+          return;
+        }
+        // Jeśli strumień push PBO (10 fps) działa aktywnie lub właśnie się uruchamia, nie wywołuj ciężkiego fallbacku takePhoto().
+        final nowCheckMs = DateTime.now().millisecondsSinceEpoch;
+        if ((_lastPboFrameReceivedMs > 0 &&
+                (nowCheckMs - _lastPboFrameReceivedMs) < 2500) ||
+            (_nativePreviewEnabledAtMs > 0 &&
+                (nowCheckMs - _nativePreviewEnabledAtMs) < 2500)) {
+          return;
+        }
+        if (_isCapturingNativeFrame) {
+          diagNativeSkipBusy++;
           return;
         }
         _isCapturingNativeFrame = true;
@@ -253,6 +313,33 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
         }
       });
     });
+  }
+
+  void _syncNativePreviewStreamState(
+    P2PConnectionProvider p2p,
+    StreamerProvider streamer,
+  ) {
+    final bridge = NativeStreamBurnerBridge();
+    final shouldEnable = (bridge.isStreaming || bridge.isRecording) &&
+        !p2p.isSinglePhoneMode &&
+        p2p.connectionState == CameraConnectionState.connected &&
+        streamer.streamingState != StreamingState.connecting;
+    if (shouldEnable == _nativePreviewStreamEnabled) return;
+    _nativePreviewStreamEnabled = shouldEnable;
+    if (shouldEnable) {
+      _nativePreviewEnabledAtMs = DateTime.now().millisecondsSinceEpoch;
+    } else {
+      _nativePreviewEnabledAtMs = 0;
+      _lastPboFrameReceivedMs = 0;
+    }
+    unawaited(
+      bridge.configureLivePreviewStream(
+        enabled: shouldEnable,
+        targetFps: 10,
+        maxWidth: 480,
+        quality: 42,
+      ),
+    );
   }
 
   Future<void> _refreshBatteryOptimizationStatus() async {
@@ -307,6 +394,11 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
     }
     _focusIndicatorTimer?.cancel();
     _nativeP2pPreviewTimer?.cancel();
+    _nativePreviewFrameSub?.cancel();
+    if (_nativePreviewStreamEnabled) {
+      _nativePreviewStreamEnabled = false;
+      unawaited(NativeStreamBurnerBridge().configureLivePreviewStream(enabled: false));
+    }
     _remoteCommandSub?.cancel();
     if (_statusSyncListener != null) {
       try {

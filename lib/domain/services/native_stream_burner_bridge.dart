@@ -90,6 +90,22 @@ class NativeStreamBurnerBridge {
   static const EventChannel _eventChannel = EventChannel(
     'com.goshawk.volleylive/stream_events',
   );
+  static const EventChannel _previewFrameChannel = EventChannel(
+    'com.goshawk.volleylive/preview_frames',
+  );
+
+  Stream<Uint8List>? _livePreviewFramesStream;
+
+  /// Push stream of low-res GPU-downscaled JPEG frames (480px, ~10 fps) from RootEncoder PBO filter.
+  Stream<Uint8List> get livePreviewFrames {
+    if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
+      return const Stream<Uint8List>.empty();
+    }
+    return _livePreviewFramesStream ??= _previewFrameChannel
+        .receiveBroadcastStream()
+        .where((event) => event is Uint8List && event.isNotEmpty)
+        .cast<Uint8List>();
+  }
 
   static final NativeStreamBurnerBridge _instance =
       NativeStreamBurnerBridge._internal();
@@ -915,6 +931,26 @@ class NativeStreamBurnerBridge {
     } catch (e) {
       debugPrint('[NativeStreamBurnerBridge] getNativeCameraCapabilities error: $e');
       return null;
+    }
+  }
+
+  /// Enables or disables the zero-stall GPU downscale + async PBO preview stream on Android.
+  Future<void> configureLivePreviewStream({
+    required bool enabled,
+    int targetFps = 10,
+    int maxWidth = 480,
+    int quality = 42,
+  }) async {
+    if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) return;
+    try {
+      await _methodChannel.invokeMethod('configureLivePreviewStream', {
+        'enabled': enabled,
+        'targetFps': targetFps,
+        'maxWidth': maxWidth,
+        'quality': quality,
+      });
+    } catch (e) {
+      debugPrint('[NativeStreamBurnerBridge] configureLivePreviewStream ignored: $e');
     }
   }
 

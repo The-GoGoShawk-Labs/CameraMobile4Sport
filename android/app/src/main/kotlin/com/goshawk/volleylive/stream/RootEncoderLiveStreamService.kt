@@ -123,8 +123,24 @@ class RootEncoderLiveStreamService(
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var rtmpCamera2: RtmpCamera2? = null
     private var scoreboardFilter: ImageObjectFilterRender? = null
+    private var previewCaptureFilter: LowResPreviewCaptureFilterRender? = null
     private var sharedPreviewSurfaceTexture: SurfaceTexture? = null
     private var sharedPreviewSurface: Surface? = null
+
+    var onPreviewJpegFrame: ((ByteArray) -> Unit)? = null
+
+    @Volatile
+    private var livePreviewStreamEnabled: Boolean = false
+    @Volatile
+    private var livePreviewTargetFps: Int = 10
+    @Volatile
+    private var livePreviewEffectiveFps: Int = 10
+    @Volatile
+    private var livePreviewMaxWidth: Int = 480
+    @Volatile
+    private var livePreviewQuality: Int = 42
+    @Volatile
+    private var lastStreamStressAtMs: Long = 0L
 
     private var orientationListener: OrientationEventListener? = null
     @Volatile
@@ -1274,6 +1290,107 @@ class RootEncoderLiveStreamService(
         val snapshot = renderer.forceRenderAndSnapshot()
         filter.setImage(snapshot)
         applyAnchorPositionAndScale(filter, currentAnchorPosition)
+        attachPreviewCaptureFilter(camera)
+    }
+
+    @Synchronized
+    private fun attachPreviewCaptureFilter(camera: RtmpCamera2) {
+        val captureFilter = LowResPreviewCaptureFilterRender(
+            compressionScope = scope,
+            onJpegFrame = { jpegBytes ->
+                onPreviewJpegFrame?.invoke(jpegBytes)
+            },
+            onGlCaptureTimingUs = { glUs ->
+                if (glUs > 8_000L) {
+                    updateAdaptivePreviewFps(droppedDelta = 0L, glCaptureUs = glUs)
+                }
+            },
+            onStatsWindow = { stats ->
+                diagLog(
+                    "preview_pbo_stats",
+                    "fps" to stats["fps"],
+                    "sent" to stats["sent"],
+                    "droppedBusy" to stats["droppedBusy"],
+                    "avgGlUs" to stats["avgGlUs"],
+                    "maxGlUs" to stats["maxGlUs"],
+                    "avgCompressMs" to stats["avgCompressMs"],
+                    "avgBytes" to stats["avgBytes"],
+                    "res" to stats["res"],
+                    "effectiveTargetFps" to livePreviewEffectiveFps
+                )
+            }
+        )
+        captureFilter.configure(
+            enabled = livePreviewStreamEnabled,
+            targetFps = livePreviewEffectiveFps,
+            maxEdge = livePreviewMaxWidth,
+            quality = livePreviewQuality
+        )
+        previewCaptureFilter = captureFilter
+        try {
+            camera.glInterface.addFilter(captureFilter)
+        } catch (e: Exception) {
+            Log.w(TAG, "attachPreviewCaptureFilter warning: ${e.message}")
+            previewCaptureFilter = null
+        }
+    }
+
+    @Synchronized
+    fun configureLivePreviewStream(
+        enabled: Boolean,
+        targetFps: Int = 10,
+        maxWidth: Int = 480,
+        quality: Int = 42
+    ) {
+        val clampedFps = targetFps.coerceIn(1, 15)
+        val clampedWidth = maxWidth.coerceIn(240, 640)
+        val clampedQuality = quality.coerceIn(25, 80)
+        livePreviewStreamEnabled = enabled
+        livePreviewTargetFps = clampedFps
+        livePreviewMaxWidth = clampedWidth
+        livePreviewQuality = clampedQuality
+        livePreviewEffectiveFps = if (isReconnectingNative) minOf(clampedFps, 2) else clampedFps
+        previewCaptureFilter?.configure(
+            enabled = enabled,
+            targetFps = livePreviewEffectiveFps,
+            maxEdge = clampedWidth,
+            quality = clampedQuality
+        )
+        diagLog(
+            "preview_pbo_config",
+            "enabled" to enabled,
+            "targetFps" to clampedFps,
+            "effectiveFps" to livePreviewEffectiveFps,
+            "maxWidth" to clampedWidth,
+            "quality" to clampedQuality
+        )
+    }
+
+    private fun updateAdaptivePreviewFps(droppedDelta: Long, glCaptureUs: Long = 0L) {
+        val nowMs = System.currentTimeMillis()
+        val prevEffective = livePreviewEffectiveFps
+        val desired = when {
+            isReconnectingNative -> minOf(livePreviewTargetFps, 2)
+            droppedDelta > 0L || glCaptureUs > 8_000L -> {
+                lastStreamStressAtMs = nowMs
+                if (prevEffective <= 3) minOf(livePreviewTargetFps, 2) else minOf(livePreviewTargetFps, 3)
+            }
+            lastStreamStressAtMs > 0L && (nowMs - lastStreamStressAtMs) < 5_000L -> prevEffective
+            else -> livePreviewTargetFps
+        }
+        if (desired != prevEffective) {
+            livePreviewEffectiveFps = desired
+            previewCaptureFilter?.updateEffectiveFps(desired)
+            diagLog(
+                "preview_pbo_adaptive_fps",
+                "fromFps" to prevEffective,
+                "toFps" to desired,
+                "droppedDelta" to droppedDelta,
+                "glCaptureUs" to glCaptureUs,
+                "reconnecting" to isReconnectingNative,
+                level = if (desired < prevEffective) Log.WARN else Log.INFO
+            )
+        }
     }
 
     private var lastScoreboardUploadNs = 0L
@@ -1706,6 +1823,7 @@ class RootEncoderLiveStreamService(
                     camera.glInterface.clearFilters()
                 } catch (_: Exception) {}
                 scoreboardFilter = null
+                attachPreviewCaptureFilter(camera)
             }
         }
         if (kotlin.math.abs(currentZoomLevel - 1.0f) > 0.01f) {
@@ -1739,6 +1857,7 @@ class RootEncoderLiveStreamService(
                             camera?.glInterface?.clearFilters()
                         } catch (_: Exception) {}
                         scoreboardFilter = null
+                        previewCaptureFilter = null
                         detachSharedPreviewIfAttached(camera)
                         if (camera?.isOnPreview == true) {
                             try {
@@ -2055,6 +2174,7 @@ class RootEncoderLiveStreamService(
                     rtmpCamera2?.glInterface?.clearFilters()
                 } catch (_: Exception) {}
                 scoreboardFilter = null
+                previewCaptureFilter = null
                 detachSharedPreviewIfAttached(rtmpCamera2)
             }
             try {
@@ -2250,6 +2370,7 @@ class RootEncoderLiveStreamService(
         isReconnectingNative = false
         hasTerminalError = false
         isStreamingActive = true
+        updateAdaptivePreviewFps(droppedDelta = 0L)
         bitrateAdapter?.setMaxBitrate(currentVideoBitrate)
         bitrateAdapter?.reset()
         try {
@@ -2303,6 +2424,7 @@ class RootEncoderLiveStreamService(
 
         if (canRetry && endpoint != null) {
             isReconnectingNative = true
+            updateAdaptivePreviewFps(droppedDelta = 0L)
             if (immediateDelayMs == null) {
                 retryCount++
             }
@@ -2428,6 +2550,7 @@ class RootEncoderLiveStreamService(
         val dropped = rtmpCamera2?.streamClient?.getDroppedVideoFrames() ?: 0L
         val droppedDelta = (dropped - lastDroppedVideoFrames).coerceAtLeast(0L)
         lastDroppedVideoFrames = dropped
+        updateAdaptivePreviewFps(droppedDelta = droppedDelta)
         if (droppedDelta > 0L || nowMs - lastBitrateEventAtMs >= 2_000L) {
             lastBitrateEventAtMs = nowMs
             diagLog(
