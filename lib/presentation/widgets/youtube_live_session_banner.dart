@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +8,7 @@ import 'package:volleylive/presentation/providers/p2p_connection_provider.dart';
 import 'package:volleylive/presentation/providers/streamer_provider.dart';
 import 'package:volleylive/presentation/providers/youtube_broadcast_provider.dart';
 import 'package:volleylive/presentation/widgets/youtube_broadcast_creator_card.dart';
+import 'package:volleylive/presentation/widgets/youtube_share_bottom_sheet.dart';
 
 /// Kompaktowy pasek stanu aktywnej transmisji YouTube Live wyświetlany na ekranie
 /// kamery / sędziego (Kroki 4 → 5 → 6 → 7 w stylu SportCam).
@@ -48,12 +50,15 @@ class YouTubeLiveSessionBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final yt = _maybeWatchYouTube(context);
-    if (yt == null || !yt.hasOpenBroadcast || yt.activeBroadcast == null) {
+    final streamer = context.watch<StreamerProvider>();
+    if (yt == null ||
+        !yt.hasOpenBroadcast ||
+        yt.activeBroadcast == null ||
+        streamer.config.isCustomRtmp) {
       return const SizedBox.shrink();
     }
 
     final info = yt.activeBroadcast!;
-    final streamer = context.watch<StreamerProvider>();
     final p2p = _maybeWatchP2P(context);
     final isDualMode = p2p != null && !p2p.isSinglePhoneMode;
     final phoneAStatus = isDualMode ? p2p.phoneAStatus : null;
@@ -132,23 +137,49 @@ class YouTubeLiveSessionBanner extends StatelessWidget {
               ],
             ),
           ),
-          IconButton(
-            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-            padding: EdgeInsets.zero,
-            tooltip: 'Kopiuj link youtu.be',
-            icon: const Icon(Icons.link, color: AppTheme.cyanAccent, size: 16),
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: info.watchUrl));
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Skopiowano link youtu.be!'),
-                    duration: Duration(seconds: 2),
+          Tooltip(
+            message: 'Udostępnij transmisję (przytrzymaj, aby skopiować link)',
+            child: Material(
+              color: AppTheme.cyanAccent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(8),
+              child: InkWell(
+                key: const Key('youtube_banner_share_button'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  unawaited(
+                    showYouTubeShareSheet(
+                      context,
+                      broadcast: info,
+                      stage: yt.stage,
+                      channelTitle: yt.signedInAccount?.channelTitle,
+                    ),
+                  );
+                },
+                onLongPress: () async {
+                  HapticFeedback.lightImpact();
+                  await Clipboard.setData(ClipboardData(text: info.watchUrl));
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Skopiowano link youtu.be!'),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                  }
+                },
+                child: SizedBox(
+                  width: compact ? 30 : 34,
+                  height: 30,
+                  child: const Icon(
+                    Icons.share_rounded,
+                    color: AppTheme.cyanAccent,
+                    size: 16,
                   ),
-                );
-              }
-            },
+                ),
+              ),
+            ),
           ),
           const SizedBox(width: 4),
           if (!isStreaming)

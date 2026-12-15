@@ -82,10 +82,12 @@ class AdaptiveCameraPreview extends StatelessWidget {
       );
     }
 
-    return FittedBox(
-      fit: fit,
-      clipBehavior: Clip.hardEdge,
-      child: rotatedSensorTexture,
+    return SizedBox.expand(
+      child: FittedBox(
+        fit: fit,
+        clipBehavior: Clip.hardEdge,
+        child: rotatedSensorTexture,
+      ),
     );
   }
 }

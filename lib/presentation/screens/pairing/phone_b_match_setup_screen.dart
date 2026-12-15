@@ -149,7 +149,10 @@ class _PhoneBMatchSetupScreenState extends State<PhoneBMatchSetupScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('KONFIGURACJA PRZEDMECZOWA'),
+        title: const Text(
+          'KONFIGURACJA MECZU',
+          overflow: TextOverflow.ellipsis,
+        ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new, size: 18),
           tooltip: 'Wróć do menu',
@@ -199,12 +202,13 @@ class _PhoneBMatchSetupScreenState extends State<PhoneBMatchSetupScreen> {
           gradient: AppTheme.backgroundGradient,
         ),
         child: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (!_isMatchCreated) ...[
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 640;
+
+              final step1Left = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   // 1. WYBÓR DYSCYPLINY SPORTOWEJ / TABLICY
                   _buildSportHeader(),
                   const SizedBox(height: 10),
@@ -433,9 +437,12 @@ class _PhoneBMatchSetupScreenState extends State<PhoneBMatchSetupScreen> {
                       ],
                     ),
                   ),
+                ],
+              );
 
-                  const SizedBox(height: 16),
-
+              final step1Right = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   // 3. WYBÓR STYLU GRAFICZNEGO TABLICY WYNIKÓW + PODGLĄD NA ŻYWO WYSIWYG
                   _buildThemeSelector(context, matchProvider, streamerProvider),
 
@@ -594,11 +601,12 @@ class _PhoneBMatchSetupScreenState extends State<PhoneBMatchSetupScreen> {
                       ],
                     ),
                   ),
-                ] else ...[
-                  // KROK 2: WIDOK WYGENEROWANEGO KODU QR I PAROWANIA ZE SMARTFONEM KAMERĄ
-                  GlassCard(
-                    borderColor: AppTheme.cyanAccent.withValues(alpha: 0.5),
-                    child: Column(
+                ],
+              );
+
+              final qrCard = GlassCard(
+                borderColor: AppTheme.cyanAccent.withValues(alpha: 0.5),
+                child: Column(
                       children: [
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -729,10 +737,11 @@ class _PhoneBMatchSetupScreenState extends State<PhoneBMatchSetupScreen> {
                         ),
                       ],
                     ),
-                  ),
+                  );
 
-                  const SizedBox(height: 16),
-
+              final pairingActions = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   // WSKAŹNIK STATUSU POŁĄCZENIA P2P
                   Builder(
                     builder: (context) {
@@ -818,8 +827,47 @@ class _PhoneBMatchSetupScreenState extends State<PhoneBMatchSetupScreen> {
                     label: const Text('Edytuj parametry meczu', style: TextStyle(color: Colors.white70, fontSize: 12)),
                   ),
                 ],
-              ],
-            ),
+              );
+
+              return SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                child: !_isMatchCreated
+                    ? (isWide
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(flex: 52, child: step1Left),
+                                const SizedBox(width: 16),
+                                Expanded(flex: 48, child: step1Right),
+                              ],
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                step1Left,
+                                const SizedBox(height: 16),
+                                step1Right,
+                              ],
+                            ))
+                    : (isWide
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(flex: 44, child: qrCard),
+                                const SizedBox(width: 16),
+                                Expanded(flex: 56, child: pairingActions),
+                              ],
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                qrCard,
+                                const SizedBox(height: 16),
+                                pairingActions,
+                              ],
+                            )),
+              );
+            },
           ),
         ),
       ),
@@ -1040,47 +1088,50 @@ class _PhoneBMatchSetupScreenState extends State<PhoneBMatchSetupScreen> {
               border: Border.all(color: Colors.white12),
             ),
             clipBehavior: Clip.antiAlias,
-            child: AspectRatio(
-              aspectRatio: 16 / 9,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xFF101929), Color(0xFF090D14)],
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    top: 6,
-                    right: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 130),
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const DecoratedBox(
                       decoration: BoxDecoration(
-                        color: Colors.black54,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: const Text(
-                        'LIVE WYSIWYG 16:9',
-                        style: TextStyle(
-                          fontSize: 8,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.cyanAccent,
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFF101929), Color(0xFF090D14)],
                         ),
                       ),
                     ),
-                  ),
-                  ScoreboardOverlay(
-                    session: previewSession,
-                    style: _selectedStyle,
-                    anchorPosition: streamerProvider.scoreboardAnchorPosition,
-                    showServeIndicator: streamerProvider.showServeIndicator,
-                    useThreeLetterAcronyms: streamerProvider.useThreeLetterAcronyms,
-                  ),
-                ],
+                    Positioned(
+                      top: 6,
+                      right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.black54,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          'LIVE WYSIWYG 16:9',
+                          style: TextStyle(
+                            fontSize: 8,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.cyanAccent,
+                          ),
+                        ),
+                      ),
+                    ),
+                    ScoreboardOverlay(
+                      session: previewSession,
+                      style: _selectedStyle,
+                      anchorPosition: streamerProvider.scoreboardAnchorPosition,
+                      showServeIndicator: streamerProvider.showServeIndicator,
+                      useThreeLetterAcronyms: streamerProvider.useThreeLetterAcronyms,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

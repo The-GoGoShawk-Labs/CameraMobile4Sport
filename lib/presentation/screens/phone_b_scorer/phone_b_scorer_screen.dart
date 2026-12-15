@@ -1300,11 +1300,13 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
       final p2p = context.read<P2PConnectionProvider>();
       final streamer = context.read<StreamerProvider>();
       final camera = context.read<CameraProvider>();
+      final yt = _maybeReadYouTube(context);
       final hasActiveSession =
           !p2p.isSinglePhoneMode ||
           camera.isRecording ||
           streamer.streamingState == StreamingState.live ||
-          streamer.programRecState == RecordingState.recording;
+          streamer.programRecState == RecordingState.recording ||
+          (yt?.hasOpenBroadcast ?? false);
       if (hasActiveSession) {
         unawaited(
           PowerGuardService.startBroadcastGuard(
@@ -1412,13 +1414,17 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
       child: Scaffold(
         backgroundColor: isOutdoor ? Colors.black : const Color(0xFF070A10),
         body: SafeArea(
-          child: Stack(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isPortraitLayout =
+                  constraints.maxWidth <= constraints.maxHeight;
+              return Stack(
             fit: StackFit.expand,
             children: [
               // =============================================================
               // STRUKTURA GŁÓWNA: ZUNIFIKOWANY UKŁAD PIONOWY I POZIOMY
               // =============================================================
-              if (isPortrait)
+              if (isPortraitLayout)
                 Column(
                   children: [
                     // 1. JEDNOLITY GÓRNY PASEK NARZĘDZI I STATUSU TRYBU (SOLO / DUAL)
@@ -1461,16 +1467,6 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
 
                     if (!_isBatteryOptIgnored && !_dismissedBatteryBanner)
                       _buildBatteryOptimizationBanner(),
-
-                    // PASEK AKTYWNEJ SESJI YOUTUBE LIVE W LANDSCAPE (KROKI 4 -> 5 -> 6 -> 7)
-                    YouTubeLiveSessionBanner(
-                      isStreamLive: hud.isLive,
-                      compact: true,
-                      onStartOrResumeStream: () =>
-                          _onToggleLiveStream(context, streamer, match),
-                      onStopStreamOnly: () =>
-                          _onToggleLiveStream(context, streamer, match),
-                    ),
 
                     // 3. WIDOK STRUMIENIA WIDEO (16:9 Z TABLICĄ WYNIKÓW, BEZ KOLIZJI PRZYCISKÓW)
                     if (_isControlsHidden)
@@ -1677,6 +1673,8 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
               // =============================================================
               if (match.isScreenLocked) _buildScreenLockOverlay(match),
             ],
+          );
+            },
           ),
         ),
       ),
@@ -1936,12 +1934,10 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
       },
       onToggleFullscreen: () {
         setState(() {
-          if (isPortrait) {
-            _isControlsHidden = !_isControlsHidden;
-            _selectedNavIndex = _isControlsHidden ? 1 : 0;
-          } else {
-            _isLandscapeFullScreenPreview = !_isLandscapeFullScreenPreview;
-          }
+          final next = !(_isControlsHidden || _isLandscapeFullScreenPreview);
+          _isControlsHidden = next;
+          _isLandscapeFullScreenPreview = next;
+          _selectedNavIndex = next ? 1 : 0;
         });
       },
     );
@@ -1974,7 +1970,7 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final leftWidth = (constraints.maxWidth * 0.34).clamp(185.0, 320.0);
+          final leftWidth = (constraints.maxWidth * 0.37).clamp(210.0, 340.0);
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -2015,7 +2011,9 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
                                   onTap: () {
                                     HapticFeedback.selectionClick();
                                     setState(() {
+                                      _isControlsHidden = true;
                                       _isLandscapeFullScreenPreview = true;
+                                      _selectedNavIndex = 1;
                                     });
                                   },
                                   borderRadius: BorderRadius.circular(16),
@@ -2042,14 +2040,18 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
                     const SizedBox(height: 6),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(10),
-                      child: _buildUnifiedCameraQuickStrip(
-                        context: context,
-                        match: match,
-                        camera: camera,
-                        streamer: streamer,
-                        p2p: p2p,
-                        isOutdoor: isOutdoor,
-                        compact: true,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        child: _buildUnifiedCameraQuickStrip(
+                          context: context,
+                          match: match,
+                          camera: camera,
+                          streamer: streamer,
+                          p2p: p2p,
+                          isOutdoor: isOutdoor,
+                          compact: true,
+                        ),
                       ),
                     ),
                   ],
@@ -2099,7 +2101,9 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
                       onTap: () {
                         HapticFeedback.selectionClick();
                         setState(() {
+                          _isControlsHidden = false;
                           _isLandscapeFullScreenPreview = false;
+                          _selectedNavIndex = 0;
                         });
                       },
                       borderRadius: BorderRadius.circular(18),
@@ -2240,7 +2244,7 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
         key: _broadcastStreamSurfaceKey,
         color: Colors.black,
         child: AspectRatio(
-          aspectRatio: 16 / 9,
+          aspectRatio: (isPortrait && _isControlsHidden) ? (9 / 16) : (16 / 9),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -2297,7 +2301,10 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
                                 style: streamer.scoreboardStyle,
                                 anchorPosition:
                                     streamer.scoreboardAnchorPosition,
-                                targetAspectRatio: activeStreamAspectRatio,
+                                targetAspectRatio:
+                                    (isPortrait && !_isControlsHidden)
+                                        ? (16.0 / 9.0)
+                                        : activeStreamAspectRatio,
                                 isTimeoutActive: match.isTimeoutActive,
                                 timeoutSeconds: match.timeoutSecondsRemaining,
                                 timeoutTeam: match.timeoutCallingTeam,
@@ -3408,10 +3415,7 @@ class _PhoneBScorerScreenState extends State<PhoneBScorerScreen>
                   setState(() {
                     _selectedNavIndex = 1;
                     _isControlsHidden = true;
-                    if (MediaQuery.of(context).orientation ==
-                        Orientation.landscape) {
-                      _isLandscapeFullScreenPreview = true;
-                    }
+                    _isLandscapeFullScreenPreview = true;
                   });
                 } else if (index == 2) {
                   // STATS

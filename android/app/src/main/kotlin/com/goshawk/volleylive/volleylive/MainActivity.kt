@@ -3,6 +3,7 @@ package com.goshawk.volleylive.volleylive
 import android.Manifest
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.ImageFormat
 import android.graphics.Rect
@@ -39,6 +40,7 @@ class MainActivity : FlutterActivity() {
     private val PREVIEW_FRAME_EVENT_CHANNEL = "com.goshawk.volleylive/preview_frames"
     private val POWER_GUARD_CHANNEL = "com.goshawk.volleylive/power_guard"
     private val MEDIA_STORAGE_CHANNEL = "com.goshawk.volleylive/media_storage"
+    private val SHARE_CHANNEL = "com.goshawk.volleylive/share"
     private val NOTIFICATION_PERMISSION_REQ_CODE = 4103
     private val RECORD_AUDIO_PERMISSION_REQ_CODE = 4104
 
@@ -993,6 +995,43 @@ class MainActivity : FlutterActivity() {
                             } catch (e: Exception) {
                                 runOnUiThread { result.success(false) }
                             }
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+
+        // Dedicated Android share channel launching Intent.createChooser in a separate task
+        // (FLAG_ACTIVITY_NEW_TASK, without startActivityForResult) so external apps like WhatsApp
+        // never attach to VolleyLive's task stack or trigger a duplicate MainActivity on return.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "shareText" -> {
+                        val text = call.argument<String>("text")
+                        val subject = call.argument<String>("subject")
+                        val title = call.argument<String>("title") ?: "Udostępnij transmisję"
+                        if (text.isNullOrBlank()) {
+                            result.error("INVALID_ARGS", "Missing text to share", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, text)
+                                if (!subject.isNullOrBlank()) {
+                                    putExtra(Intent.EXTRA_SUBJECT, subject)
+                                }
+                            }
+                            val chooserIntent = Intent.createChooser(sendIntent, title).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            applicationContext.startActivity(chooserIntent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            android.util.Log.e("MainActivity", "shareText failed: ${e.message}", e)
+                            result.error("SHARE_FAILED", e.message, null)
                         }
                     }
 

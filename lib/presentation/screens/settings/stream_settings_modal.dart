@@ -33,8 +33,8 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
   bool _isValidatingHardware = false;
   bool _isStreamKeyObscured = true;
   bool _hasManualKeyEdits = false;
-  bool _showManualRtmpTab = false;
-  StreamerProvider? _streamerRef;
+  late bool _showManualRtmpTab;
+  bool _showHardwareValidation = false;
 
   YouTubeBroadcastProvider? _maybeWatchYouTube(BuildContext context) {
     try {
@@ -97,6 +97,7 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
   void initState() {
     super.initState();
     final streamer = context.read<StreamerProvider>();
+    _showManualRtmpTab = streamer.config.isCustomRtmp;
     final p2p = _maybeReadP2P(context);
     _urlController.text = streamer.config.serverUrl;
     if (streamer.config.streamKey.isNotEmpty) {
@@ -117,12 +118,6 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
     _runHardwareValidation();
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _streamerRef = context.read<StreamerProvider>();
-  }
-
   Future<void> _runHardwareValidation() async {
     setState(() => _isValidatingHardware = true);
     final streamer = context.read<StreamerProvider>();
@@ -137,10 +132,6 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
 
   @override
   void dispose() {
-    final key = _keyController.text.trim();
-    if (_hasManualKeyEdits && key.isNotEmpty && _streamerRef != null) {
-      unawaited(_streamerRef!.saveStreamKey(key));
-    }
     _keyController.dispose();
     _urlController.dispose();
     super.dispose();
@@ -193,7 +184,7 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Konfiguracja RTMP / YouTube Live',
+                          'Ustawienia transmisji',
                           style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.white),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -228,9 +219,11 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
                     Expanded(
                       child: InkWell(
                         borderRadius: BorderRadius.circular(9),
-                        onTap: () => setState(() => _showManualRtmpTab = false),
+                        onTap: isCurrentlyLive
+                            ? null
+                            : () => setState(() => _showManualRtmpTab = false),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
                           decoration: BoxDecoration(
                             color: showYouTubeTab
                                 ? AppTheme.redLive
@@ -248,14 +241,18 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
                                     : Colors.white60,
                               ),
                               const SizedBox(width: 6),
-                              Text(
-                                'YouTube Live',
-                                style: TextStyle(
-                                  color: showYouTubeTab
-                                      ? Colors.white
-                                      : Colors.white70,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
+                              Flexible(
+                                child: Text(
+                                  'YouTube Live',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: showYouTubeTab
+                                        ? Colors.white
+                                        : Colors.white70,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
                                 ),
                               ),
                             ],
@@ -266,9 +263,11 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
                     Expanded(
                       child: InkWell(
                         borderRadius: BorderRadius.circular(9),
-                        onTap: () => setState(() => _showManualRtmpTab = true),
+                        onTap: isCurrentlyLive
+                            ? null
+                            : () => setState(() => _showManualRtmpTab = true),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
                           decoration: BoxDecoration(
                             color: !showYouTubeTab
                                 ? AppTheme.cyanAccent.withValues(alpha: 0.25)
@@ -286,14 +285,18 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
                                     : Colors.white60,
                               ),
                               const SizedBox(width: 6),
-                              Text(
-                                'Własny RTMP / OBS',
-                                style: TextStyle(
-                                  color: !showYouTubeTab
-                                      ? Colors.white
-                                      : Colors.white70,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
+                              Flexible(
+                                child: Text(
+                                  'Własny RTMP / OBS',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: !showYouTubeTab
+                                        ? Colors.white
+                                        : Colors.white70,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
                                 ),
                               ),
                             ],
@@ -307,61 +310,245 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
               const SizedBox(height: 12),
             ],
 
-            if (showYouTubeTab) ...[
-              // KROKI 3-7: Uproszczony kreator YouTube Live (bez jawnego klucza RTMP)
-              YouTubeBroadcastCreatorCard(
-                isStreamCurrentlyLive: isCurrentlyLive,
-                canStartStreamDirectly: widget.canStartStreamDirectly,
-                onBroadcastCreated: (info) {
-                  setState(() {
-                    _urlController.text = info.ingestionAddress;
-                    _keyController.clear();
-                    _hasManualKeyEdits = false;
-                  });
-                  unawaited(_syncToPhoneA(p2p, streamer));
-                },
-                onStartStreamRequested: () async {
-                  await _startActiveStreamFromModal(
-                    context,
-                    streamer: streamer,
-                    p2p: p2p,
-                    isSingleMode: isSingleMode,
-                  );
-                },
-                onStopStreamRequested: () async {
-                  await _stopActiveStreamOnly(
-                    streamer: streamer,
-                    p2p: p2p,
-                    isSingleMode: isSingleMode,
-                  );
-                },
-                onStopActiveStreamForFinalize: isCurrentlyLive
-                    ? () => _stopActiveStreamOnly(
-                          streamer: streamer,
-                          p2p: p2p,
-                          isSingleMode: isSingleMode,
-                        )
-                    : null,
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white70,
-                  side: const BorderSide(color: Colors.white24),
-                  padding: const EdgeInsets.symmetric(vertical: 11),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text(
-                  'WRÓĆ DO KAMERY',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            // Sekcja zależna od celu — Offstage zachowuje stan obu zakładek bez gubienia danych
+            if (hasYouTubeProvider)
+              Offstage(
+                offstage: !showYouTubeTab,
+                child: YouTubeBroadcastCreatorCard(
+                  isStreamCurrentlyLive: isCurrentlyLive,
+                  canStartStreamDirectly: widget.canStartStreamDirectly,
+                  onBroadcastCreated: (_) {
+                    unawaited(_syncToPhoneA(p2p, streamer));
+                  },
+                  onStartStreamRequested: () async {
+                    await _startActiveStreamFromModal(
+                      context,
+                      streamer: streamer,
+                      p2p: p2p,
+                      isSingleMode: isSingleMode,
+                    );
+                  },
+                  onStopStreamRequested: () async {
+                    await _stopActiveStreamOnly(
+                      streamer: streamer,
+                      p2p: p2p,
+                      isSingleMode: isSingleMode,
+                    );
+                  },
+                  onStopActiveStreamForFinalize: isCurrentlyLive
+                      ? () => _stopActiveStreamOnly(
+                            streamer: streamer,
+                            p2p: p2p,
+                            isSingleMode: isSingleMode,
+                          )
+                      : null,
                 ),
               ),
-            ] else ...[
 
-            // PRESET SELECTOR (YouTube Live Presets & Custom)
+            Offstage(
+              offstage: showYouTubeTab,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // INGEST SERVER URL
+                  TextField(
+                    controller: _urlController,
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                    decoration: InputDecoration(
+                      labelText: 'Adres serwera (Ingest URL)',
+                      labelStyle: const TextStyle(color: AppTheme.cyanAccent),
+                      hintText: StreamConfig.defaultYouTubeRtmpUrl,
+                      filled: true,
+                      fillColor: AppTheme.surfaceCard,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      suffixIcon: PopupMenuButton<String>(
+                        icon: const Icon(Icons.arrow_drop_down, color: AppTheme.cyanAccent),
+                        onSelected: (url) {
+                          setState(() => _urlController.text = url);
+                        },
+                        itemBuilder: (context) => [
+                          const PopupMenuItem(
+                            value: 'rtmps://a.rtmps.youtube.com/live2',
+                            child: Text('YouTube Live Główny (RTMPS - szyfrowany, zalecany)'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'rtmp://a.rtmp.youtube.com/live2',
+                            child: Text('YouTube Live Główny (RTMP - awaryjny)'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'rtmps://b.rtmps.youtube.com/live2?backup=1',
+                            child: Text('YouTube Live Zapasowy (Backup)'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'rtmps://live-api-s.facebook.com:443/rtmp/',
+                            child: Text('Facebook / Meta Live (RTMPS)'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'rtmp://127.0.0.1:1935/live/sport',
+                            child: Text('Kabel USB / ADB Reverse (127.0.0.1:1935/live/sport)'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'rtmp://192.168.68.58:1935/live/sport',
+                            child: Text('Wi-Fi komputer PC (192.168.68.58:1935/live/sport)'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'rtmp://192.168.1.100:1935/live/sport',
+                            child: Text('Lokalny RTMP (Szablon: IP/live/sport)'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'rtmp://',
+                            child: Text('Własny RTMP (Wpisz ręcznie)'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (val) {
+                      if (val.trim().isNotEmpty) {
+                        streamer.setServerUrl(val.trim());
+                        unawaited(_syncToPhoneA(p2p, streamer));
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  // STREAM KEY
+                  TextField(
+                    controller: _keyController,
+                    obscureText: _isStreamKeyObscured,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    keyboardType: TextInputType.visiblePassword,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontFamily: 'monospace',
+                      letterSpacing: _isStreamKeyObscured ? 1.5 : 0.6,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: config.isCustomRtmp
+                          ? 'Klucz RTMP (opcjonalny)'
+                          : 'Klucz transmisji',
+                      labelStyle: const TextStyle(color: AppTheme.amberAccent),
+                      hintText: config.isCustomRtmp
+                          ? 'Wpisz klucz lub zostaw puste jeśli jest w URL'
+                          : 'Wklej klucz strumienia',
+                      hintStyle: const TextStyle(color: Colors.white30),
+                      helperText: _keyController.text.trim().isNotEmpty
+                          ? 'Długość klucza: ${_keyController.text.trim().length} zn. • ${_isStreamKeyObscured ? 'Kliknij oko, aby podejrzeć' : 'Podgląd jawny'}'
+                          : (config.isCustomRtmp
+                                ? 'Opcjonalny dla własnego RTMP z pełną ścieżką'
+                                : 'Format YouTube np. xxxx-xxxx-xxxx-xxxx-xxxx'),
+                      helperMaxLines: 2,
+                      helperStyle: const TextStyle(color: Colors.white54, fontSize: 10),
+                      filled: true,
+                      fillColor: AppTheme.surfaceCard,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      suffixIcon: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
+                            padding: EdgeInsets.zero,
+                            iconSize: 19,
+                            icon: Icon(
+                              _isStreamKeyObscured
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              color: _isStreamKeyObscured
+                                  ? Colors.white70
+                                  : AppTheme.cyanAccent,
+                            ),
+                            tooltip: _isStreamKeyObscured
+                                ? 'Pokaż klucz transmisji'
+                                : 'Ukryj klucz transmisji',
+                            onPressed: () {
+                              setState(() {
+                                _isStreamKeyObscured = !_isStreamKeyObscured;
+                              });
+                            },
+                          ),
+                          IconButton(
+                            constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
+                            padding: EdgeInsets.zero,
+                            iconSize: 18,
+                            icon: const Icon(
+                              Icons.content_paste_rounded,
+                              color: AppTheme.cyanAccent,
+                            ),
+                            tooltip: 'Wklej klucz ze schowka',
+                            onPressed: () async {
+                              final data = await Clipboard.getData(Clipboard.kTextPlain);
+                              final pasted = data?.text?.trim() ?? '';
+                              if (pasted.isEmpty) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Schowek jest pusty.')),
+                                  );
+                                }
+                                return;
+                              }
+                              _keyController.text = pasted;
+                              _keyController.selection = TextSelection.collapsed(
+                                offset: pasted.length,
+                              );
+                              _hasManualKeyEdits = true;
+                              if (mounted) {
+                                setState(() {});
+                              }
+                            },
+                          ),
+                          if (_keyController.text.isNotEmpty)
+                            IconButton(
+                              constraints: const BoxConstraints(minWidth: 34, minHeight: 40),
+                              padding: EdgeInsets.zero,
+                              iconSize: 18,
+                              icon: const Icon(Icons.clear, color: Colors.white54),
+                              tooltip: 'Wyczyść pole klucza',
+                              onPressed: () {
+                                _keyController.clear();
+                                _hasManualKeyEdits = true;
+                                setState(() {});
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                    onChanged: (_) {
+                      _hasManualKeyEdits = true;
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  // SECURITY SHIELD
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppTheme.greenLive.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppTheme.greenLive.withValues(alpha: 0.3)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.shield, color: AppTheme.greenLive, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Zapisany klucz: ${(!isSingleMode && streamer.maskedStreamKey == 'Brak klucza' && (p2p.phoneAStatus?.hasStreamKey == true)) ? (p2p.phoneAStatus?.maskedStreamKey ?? 'Zapisany na Phone A') : streamer.maskedStreamKey} (Keystore / Keychain)',
+                            style: const TextStyle(fontSize: 11, color: AppTheme.greenLive),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 14),
+
+            // WSPÓLNE USTAWIENIA TRANSMISJI (WIDOCZNE DLA YOUTUBE LIVE I RTMP)
             const Text(
               'Profil Transmisji (Preset Enkodera):',
               style: TextStyle(color: AppTheme.textSecondary, fontSize: 12, fontWeight: FontWeight.w600),
@@ -544,258 +731,9 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
               ),
             ],
 
-            const SizedBox(height: 14),
-
-            // INGEST SERVER URL
-            TextField(
-              controller: _urlController,
-              style: const TextStyle(color: Colors.white, fontSize: 13),
-              decoration: InputDecoration(
-                labelText: 'Punkt końcowy (Ingest Server URL)',
-                labelStyle: const TextStyle(color: AppTheme.cyanAccent),
-                hintText: StreamConfig.defaultYouTubeRtmpUrl,
-                filled: true,
-                fillColor: AppTheme.surfaceCard,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                suffixIcon: PopupMenuButton<String>(
-                  icon: const Icon(Icons.arrow_drop_down, color: AppTheme.cyanAccent),
-                  onSelected: (url) async {
-                    _urlController.text = url;
-                    final nextConfig = config.copyWith(serverUrl: url);
-                    streamer.updateStreamConfig(nextConfig);
-                    unawaited(_syncToPhoneA(p2p, streamer));
-                  },
-                  itemBuilder: (context) => [
-                    const PopupMenuItem(
-                      value: 'rtmps://a.rtmps.youtube.com/live2',
-                      child: Text('YouTube Live Główny (RTMPS - szyfrowany, zalecany)'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'rtmp://a.rtmp.youtube.com/live2',
-                      child: Text('YouTube Live Główny (RTMP - awaryjny)'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'rtmps://b.rtmps.youtube.com/live2?backup=1',
-                      child: Text('YouTube Live Zapasowy (Backup)'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'rtmps://live-api-s.facebook.com:443/rtmp/',
-                      child: Text('Facebook / Meta Live (RTMPS)'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'rtmp://127.0.0.1:1935/live/sport',
-                      child: Text('Kabel USB / ADB Reverse (127.0.0.1:1935/live/sport)'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'rtmp://192.168.68.58:1935/live/sport',
-                      child: Text('Wi-Fi komputer PC (192.168.68.58:1935/live/sport)'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'rtmp://192.168.1.100:1935/live/sport',
-                      child: Text('Lokalny RTMP (Szablon: IP/live/sport)'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'rtmp://',
-                      child: Text('Własny RTMP (Wpisz ręcznie)'),
-                    ),
-                  ],
-                ),
-              ),
-              onChanged: (val) {
-                streamer.updateStreamConfig(config.copyWith(serverUrl: val));
-                if (val.trim().isNotEmpty) {
-                  unawaited(_syncToPhoneA(p2p, streamer));
-                }
-              },
-              onSubmitted: (val) {
-                if (val.trim().isNotEmpty) {
-                  streamer.setServerUrl(val.trim());
-                  unawaited(_syncToPhoneA(p2p, streamer));
-                }
-              },
-            ),
-
-            const SizedBox(height: 14),
-
-            // STREAM KEY
-            TextField(
-              controller: _keyController,
-              obscureText: _isStreamKeyObscured,
-              autocorrect: false,
-              enableSuggestions: false,
-              keyboardType: TextInputType.visiblePassword,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 13,
-                fontFamily: 'monospace',
-                letterSpacing: _isStreamKeyObscured ? 1.5 : 0.6,
-              ),
-              decoration: InputDecoration(
-                labelText: config.isCustomRtmp
-                    ? 'Klucz Transmisji (Opcjonalny dla własnego RTMP)'
-                    : 'Klucz Transmisji (Stream Key)',
-                labelStyle: const TextStyle(color: AppTheme.amberAccent),
-                hintText: config.isCustomRtmp
-                    ? 'Wpisz klucz lub zostaw puste jeśli jest w URL'
-                    : 'Wklej klucz strumienia YouTube',
-                hintStyle: const TextStyle(color: Colors.white30),
-                helperText: _keyController.text.trim().isNotEmpty
-                    ? 'Długość klucza: ${_keyController.text.trim().length} zn. • ${_isStreamKeyObscured ? 'Kliknij ikonę oka, aby podejrzeć' : 'Podgląd jawny aktywny'}'
-                    : (config.isCustomRtmp
-                          ? 'Opcjonalny dla własnego RTMP z pełną ścieżką'
-                          : 'Format YouTube np. xxxx-xxxx-xxxx-xxxx-xxxx • Kliknij oko, aby podejrzeć'),
-                helperMaxLines: 2,
-                helperStyle: const TextStyle(color: Colors.white54, fontSize: 10),
-                filled: true,
-                fillColor: AppTheme.surfaceCard,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                suffixIcon: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
-                      padding: EdgeInsets.zero,
-                      iconSize: 19,
-                      icon: Icon(
-                        _isStreamKeyObscured
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                        color: _isStreamKeyObscured
-                            ? Colors.white70
-                            : AppTheme.cyanAccent,
-                      ),
-                      tooltip: _isStreamKeyObscured
-                          ? 'Pokaż klucz transmisji'
-                          : 'Ukryj klucz transmisji',
-                      onPressed: () {
-                        setState(() {
-                          _isStreamKeyObscured = !_isStreamKeyObscured;
-                        });
-                      },
-                    ),
-                    IconButton(
-                      constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
-                      padding: EdgeInsets.zero,
-                      iconSize: 18,
-                      icon: const Icon(
-                        Icons.content_paste_rounded,
-                        color: AppTheme.cyanAccent,
-                      ),
-                      tooltip: 'Wklej klucz ze schowka',
-                      onPressed: () async {
-                        final data = await Clipboard.getData(Clipboard.kTextPlain);
-                        final pasted = data?.text?.trim() ?? '';
-                        if (pasted.isEmpty) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Schowek jest pusty.')),
-                            );
-                          }
-                          return;
-                        }
-                        _keyController.text = pasted;
-                        _keyController.selection = TextSelection.collapsed(
-                          offset: pasted.length,
-                        );
-                        _hasManualKeyEdits = false;
-                        await streamer.saveStreamKey(pasted);
-                        await _syncToPhoneA(p2p, streamer);
-                        if (mounted) {
-                          setState(() {});
-                        }
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Wklejono i zapisano klucz transmisji!'),
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                    if (_keyController.text.isNotEmpty)
-                      IconButton(
-                        constraints: const BoxConstraints(minWidth: 34, minHeight: 40),
-                        padding: EdgeInsets.zero,
-                        iconSize: 18,
-                        icon: const Icon(Icons.clear, color: Colors.white54),
-                        tooltip: 'Wyczyść pole klucza',
-                        onPressed: () async {
-                          _keyController.clear();
-                          _hasManualKeyEdits = false;
-                          await streamer.clearStreamKey();
-                          setState(() {});
-                        },
-                      ),
-                    IconButton(
-                      constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
-                      padding: EdgeInsets.zero,
-                      iconSize: 19,
-                      icon: const Icon(Icons.save, color: AppTheme.greenLive),
-                      tooltip: 'Zapisz bezpiecznie w Keystore',
-                      onPressed: () async {
-                        if (_keyController.text.trim().isNotEmpty) {
-                          await streamer.saveStreamKey(_keyController.text.trim());
-                          await _syncToPhoneA(p2p, streamer);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Klucz zapisany w sprzętowym magazynie Keystore!')),
-                            );
-                          }
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              onChanged: (val) {
-                _hasManualKeyEdits = true;
-                streamer.updateStreamConfig(config.copyWith(streamKey: val.trim()));
-                unawaited(_syncToPhoneA(p2p, streamer));
-                setState(() {});
-              },
-              onSubmitted: (val) async {
-                if (val.trim().isNotEmpty) {
-                  _hasManualKeyEdits = false;
-                  await streamer.saveStreamKey(val.trim());
-                  await _syncToPhoneA(p2p, streamer);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Klucz zapisany w sprzętowym magazynie Keystore!')),
-                    );
-                  }
-                }
-              },
-            ),
-
-            const SizedBox(height: 8),
-
-            // SECURITY SHIELD
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppTheme.greenLive.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppTheme.greenLive.withValues(alpha: 0.3)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.shield, color: AppTheme.greenLive, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Zapisany klucz: ${(!isSingleMode && streamer.maskedStreamKey == 'Brak klucza' && (p2p.phoneAStatus?.hasStreamKey == true)) ? (p2p.phoneAStatus?.maskedStreamKey ?? 'Zapisany na Phone A') : streamer.maskedStreamKey}\n(Szyfrowany w Android Keystore / iOS Keychain)',
-                      style: const TextStyle(fontSize: 11, color: AppTheme.greenLive),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
             const SizedBox(height: 12),
 
-            // HARDWARE ENCODER VALIDATION STATUS
+            // HARDWARE ENCODER VALIDATION STATUS (ZWIJANY)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
@@ -806,32 +744,45 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.memory, color: AppTheme.cyanAccent, size: 16),
-                      const SizedBox(width: 6),
-                      const Text(
-                        'Walidacja sprzętowa enkodera:',
-                        style: TextStyle(color: AppTheme.cyanAccent, fontSize: 11, fontWeight: FontWeight.bold),
-                      ),
-                      const Spacer(),
-                      if (_isValidatingHardware)
-                        const SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.cyanAccent),
-                        )
-                      else
-                        IconButton(
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                          icon: const Icon(Icons.refresh, color: AppTheme.cyanAccent, size: 16),
-                          onPressed: _runHardwareValidation,
+                  InkWell(
+                    onTap: () => setState(() => _showHardwareValidation = !_showHardwareValidation),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.memory, color: AppTheme.cyanAccent, size: 16),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _hardwareValidationResult != null
+                                ? 'Enkoder H.264: ${_hardwareValidationResult!['isH264Supported'] == true ? "Sprzętowy OK" : "Programowy"}'
+                                : 'Walidacja sprzętowa enkodera...',
+                            style: const TextStyle(color: AppTheme.cyanAccent, fontSize: 11, fontWeight: FontWeight.bold),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                    ],
+                        if (_isValidatingHardware)
+                          const SizedBox(
+                            width: 12,
+                            height: 12,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.cyanAccent),
+                          )
+                        else
+                          IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            icon: const Icon(Icons.refresh, color: AppTheme.cyanAccent, size: 16),
+                            onPressed: _runHardwareValidation,
+                          ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          _showHardwareValidation ? Icons.expand_less : Icons.expand_more,
+                          color: Colors.white54,
+                          size: 16,
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 4),
-                  if (_hardwareValidationResult != null) ...[
+                  if (_showHardwareValidation && _hardwareValidationResult != null) ...[
+                    const SizedBox(height: 4),
                     Text(
                       '• H.264 / AVC: ${_hardwareValidationResult!['isH264Supported'] == true ? "Wspierany (Hardware)" : "Brak wsparcia"}',
                       style: const TextStyle(color: Colors.white70, fontSize: 10),
@@ -844,8 +795,7 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
                       '• Tryb stałego bitrate (CBR): ${_hardwareValidationResult!['isCbrSupported'] == true ? "Wspierany" : "Wspierany programowo"}',
                       style: const TextStyle(color: Colors.white70, fontSize: 10),
                     ),
-                  ] else
-                    const Text('Sprawdzanie kodeków urządzenia...', style: TextStyle(color: Colors.white54, fontSize: 10)),
+                  ],
                 ],
               ),
             ),
@@ -899,20 +849,32 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                     onPressed: () async {
-                      if (_urlController.text.trim().isNotEmpty) {
-                        streamer.setServerUrl(_urlController.text.trim());
-                      }
-                      if (_keyController.text.trim().isNotEmpty) {
-                        await streamer.saveStreamKey(_keyController.text.trim());
+                      if (!showYouTubeTab) {
+                        if (_urlController.text.trim().isNotEmpty) {
+                          streamer.setServerUrl(_urlController.text.trim());
+                        }
+                        if (_hasManualKeyEdits) {
+                          final trimmedKey = _keyController.text.trim();
+                          if (trimmedKey.isNotEmpty) {
+                            await streamer.saveStreamKey(trimmedKey);
+                          } else {
+                            await streamer.clearStreamKey();
+                          }
+                          _hasManualKeyEdits = false;
+                        }
                       }
                       await _syncToPhoneA(p2p, streamer);
                       if (context.mounted) {
                         Navigator.pop(context, false);
                       }
                     },
-                    child: const Text('ZAPISZ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    child: Text(
+                      showYouTubeTab ? 'ZAMKNIJ' : 'ZAPISZ',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
                   ),
                 ),
+                if (!showYouTubeTab && widget.canStartStreamDirectly) ...[
                 const SizedBox(width: 10),
                 Expanded(
                   flex: 2,
@@ -1008,9 +970,9 @@ class _StreamSettingsModalState extends State<StreamSettingsModal> {
                     },
                   ),
                 ),
+                ],
               ],
             ),
-            ],
           ],
         ),
       ),

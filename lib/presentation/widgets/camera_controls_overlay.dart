@@ -33,36 +33,42 @@ class _CameraControlsOverlayState extends State<CameraControlsOverlay> {
 
     if (!settings.isHudVisible) {
       return Positioned(
-        top: widget.topOffset ?? (widget.isLandscape ? 16.0 : 80.0),
-        right: 16,
+        top: 0,
+        right: 0,
         child: SafeArea(
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => camera.toggleHudVisibility(),
-              borderRadius: BorderRadius.circular(24),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppTheme.cyanAccent.withValues(alpha: 0.6)),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.visibility, color: AppTheme.cyanAccent, size: 16),
-                    SizedBox(width: 6),
-                    Text(
-                      'POKAŻ HUD',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                        letterSpacing: 0.5,
+          child: Padding(
+            padding: EdgeInsets.only(
+              top: widget.isLandscape ? 8.0 : 12.0,
+              right: 16.0,
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => camera.toggleHudVisibility(),
+                borderRadius: BorderRadius.circular(24),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppTheme.cyanAccent.withValues(alpha: 0.6)),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.visibility, color: AppTheme.cyanAccent, size: 16),
+                      SizedBox(width: 6),
+                      Text(
+                        'POKAŻ HUD',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                          letterSpacing: 0.5,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -221,6 +227,8 @@ class _CameraControlsOverlayState extends State<CameraControlsOverlay> {
                       ),
                     ),
                     IconButton(
+                      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                      padding: EdgeInsets.zero,
                       icon: const Icon(Icons.restart_alt, color: Colors.white70, size: 16),
                       tooltip: 'Reset EV (0.0)',
                       onPressed: () => camera.setExposureOffset(0.0),
@@ -293,6 +301,8 @@ class _CameraControlsOverlayState extends State<CameraControlsOverlay> {
                       ),
                     ),
                     IconButton(
+                      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                      padding: EdgeInsets.zero,
                       icon: const Icon(Icons.replay_10, color: Colors.white70, size: 16),
                       tooltip: 'Reset Zoom (1.0x)',
                       onPressed: () => camera.setZoom(1.0),
@@ -407,56 +417,68 @@ class FocusTargetIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Positioned(
-      left: position.dx - 32,
-      top: position.dy - 32,
-      child: IgnorePointer(
-        child: TweenAnimationBuilder<double>(
-          duration: const Duration(milliseconds: 300),
-          tween: Tween(begin: 1.5, end: 1.0),
-          curve: Curves.easeOutBack,
-          builder: (context, scale, child) {
-            return Transform.scale(
-              scale: scale,
-              child: Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  shape: BoxShape.rectangle,
-                  border: Border.all(
-                    color: isLocked ? AppTheme.amberAccent : AppTheme.cyanAccent,
-                    width: 2,
-                  ),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: isLocked ? AppTheme.amberAccent : AppTheme.cyanAccent,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    Positioned(
-                      bottom: 2,
-                      child: Text(
-                        isLocked ? 'AE/AF LOCK' : 'AF',
-                        style: TextStyle(
-                          fontSize: 8,
-                          fontWeight: FontWeight.bold,
-                          color: isLocked ? AppTheme.amberAccent : AppTheme.cyanAccent,
+    return Positioned.fill(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxLeft = (constraints.maxWidth - 64).clamp(0.0, double.infinity);
+          final maxTop = (constraints.maxHeight - 64).clamp(0.0, double.infinity);
+          return Stack(
+            children: [
+              Positioned(
+                left: (position.dx - 32).clamp(0.0, maxLeft),
+                top: (position.dy - 32).clamp(0.0, maxTop),
+                child: IgnorePointer(
+                  child: TweenAnimationBuilder<double>(
+                    duration: const Duration(milliseconds: 300),
+                    tween: Tween(begin: 1.5, end: 1.0),
+                    curve: Curves.easeOutBack,
+                    builder: (context, scale, child) {
+                      return Transform.scale(
+                        scale: scale,
+                        child: Container(
+                          width: 64,
+                          height: 64,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.rectangle,
+                            border: Border.all(
+                              color: isLocked ? AppTheme.amberAccent : AppTheme.cyanAccent,
+                              width: 2,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: isLocked ? AppTheme.amberAccent : AppTheme.cyanAccent,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              Positioned(
+                                bottom: 2,
+                                child: Text(
+                                  isLocked ? 'AE/AF LOCK' : 'AF',
+                                  style: TextStyle(
+                                    fontSize: 8,
+                                    fontWeight: FontWeight.bold,
+                                    color: isLocked ? AppTheme.amberAccent : AppTheme.cyanAccent,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ),
-                  ],
+                      );
+                    },
+                  ),
                 ),
               ),
-            );
-          },
-        ),
+            ],
+          );
+        },
       ),
     );
   }

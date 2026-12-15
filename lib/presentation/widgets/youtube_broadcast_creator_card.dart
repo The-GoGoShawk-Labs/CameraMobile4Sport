@@ -8,6 +8,7 @@ import 'package:volleylive/domain/models/youtube_broadcast.dart';
 import 'package:volleylive/presentation/providers/match_provider.dart';
 import 'package:volleylive/presentation/providers/streamer_provider.dart';
 import 'package:volleylive/presentation/providers/youtube_broadcast_provider.dart';
+import 'package:volleylive/presentation/widgets/youtube_share_bottom_sheet.dart';
 
 /// Wspólny dialog potwierdzenia dla Kroku 7 (finalizacja transmisji na YouTube).
 Future<bool> showFinalizeYouTubeBroadcastDialog(
@@ -179,15 +180,30 @@ class _YouTubeBroadcastCreatorCardState
 
     if (created != null && mounted) {
       widget.onBroadcastCreated?.call(created);
+      final channelTitle = yt.signedInAccount?.channelTitle;
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: AppTheme.greenLive,
-          content: Text(
+          content: const Text(
             'Utworzono transmisję na YouTube! Naciśnij START, aby rozpocząć nadawanie.',
             style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
           ),
-          duration: Duration(seconds: 3),
+          action: SnackBarAction(
+            label: 'UDOSTĘPNIJ',
+            textColor: Colors.black,
+            onPressed: () {
+              if (!mounted) return;
+              unawaited(
+                _openShareSheet(
+                  created,
+                  YouTubeBroadcastStage.ready,
+                  channelTitle: channelTitle,
+                ),
+              );
+            },
+          ),
+          duration: const Duration(seconds: 4),
         ),
       );
     }
@@ -225,6 +241,7 @@ class _YouTubeBroadcastCreatorCardState
   }
 
   Future<void> _copyWatchUrl(String url) async {
+    HapticFeedback.lightImpact();
     await Clipboard.setData(ClipboardData(text: url));
     if (mounted) {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -235,6 +252,22 @@ class _YouTubeBroadcastCreatorCardState
         ),
       );
     }
+  }
+
+  Future<void> _openShareSheet(
+    YouTubeBroadcastInfo info,
+    YouTubeBroadcastStage stage, {
+    String? channelTitle,
+    bool initialShowQr = false,
+  }) {
+    HapticFeedback.lightImpact();
+    return showYouTubeShareSheet(
+      context,
+      broadcast: info,
+      stage: stage,
+      channelTitle: channelTitle,
+      initialShowQr: initialShowQr,
+    );
   }
 
   @override
@@ -801,31 +834,108 @@ class _YouTubeBroadcastCreatorCardState
                 style: const TextStyle(color: Colors.white70, fontSize: 11),
               ),
               const SizedBox(height: 8),
+              Text(
+                info.watchUrl,
+                style: const TextStyle(
+                  color: AppTheme.cyanAccent,
+                  fontSize: 11.5,
+                  fontFamily: 'monospace',
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      info.watchUrl,
-                      style: const TextStyle(
-                        color: AppTheme.cyanAccent,
-                        fontSize: 11.5,
-                        fontFamily: 'monospace',
+                    flex: 3,
+                    child: ElevatedButton.icon(
+                      key: const Key('youtube_card_share_button'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.cyanAccent,
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        minimumSize: const Size(0, 36),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
-                      overflow: TextOverflow.ellipsis,
+                      icon: const Icon(Icons.share_rounded, size: 16),
+                      label: const Text(
+                        'Udostępnij',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      onPressed: () => unawaited(
+                        _openShareSheet(
+                          info,
+                          yt.stage,
+                          channelTitle: yt.signedInAccount?.channelTitle,
+                        ),
+                      ),
                     ),
                   ),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppTheme.cyanAccent,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: const Size(0, 30),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 2,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.cyanAccent,
+                        side: BorderSide(
+                          color: AppTheme.cyanAccent.withValues(alpha: 0.65),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
+                        ),
+                        minimumSize: const Size(0, 36),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: const Icon(Icons.copy_rounded, size: 14),
+                      label: const Text(
+                        'Kopiuj',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      onPressed: () => _copyWatchUrl(info.watchUrl),
                     ),
-                    icon: const Icon(Icons.copy, size: 14),
-                    label: const Text('Kopiuj link', style: TextStyle(fontSize: 11)),
-                    onPressed: () => _copyWatchUrl(info.watchUrl),
+                  ),
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: 'Pokaż kod QR transmisji',
+                    child: OutlinedButton(
+                      key: const Key('youtube_card_qr_button'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white24),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        minimumSize: const Size(40, 36),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () => unawaited(
+                        _openShareSheet(
+                          info,
+                          yt.stage,
+                          channelTitle: yt.signedInAccount?.channelTitle,
+                          initialShowQr: true,
+                        ),
+                      ),
+                      child: const Icon(Icons.qr_code_2_rounded, size: 18),
+                    ),
                   ),
                 ],
               ),
+              const SizedBox(height: 8),
               const Text(
                 'Szyfrowany RTMPS (TLS :443) • Klucz bezpiecznie w Android Keystore',
                 style: TextStyle(color: Colors.white54, fontSize: 10),
@@ -987,31 +1097,68 @@ class _YouTubeBroadcastCreatorCardState
           Row(
             children: [
               Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.cyanAccent,
-                    side: const BorderSide(color: AppTheme.cyanAccent),
+                flex: 3,
+                child: ElevatedButton.icon(
+                  key: const Key('youtube_completed_share_button'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.cyanAccent,
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
-                  icon: const Icon(Icons.copy, size: 15),
-                  label: const Text('Kopiuj link', style: TextStyle(fontSize: 11.5)),
-                  onPressed: () => _copyWatchUrl(info.watchUrl),
+                  icon: const Icon(Icons.share_rounded, size: 16),
+                  label: const Text(
+                    'Udostępnij nagranie',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900),
+                  ),
+                  onPressed: () => unawaited(
+                    _openShareSheet(
+                      info,
+                      YouTubeBroadcastStage.completed,
+                      channelTitle: yt.signedInAccount?.channelTitle,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.redLive,
-                    foregroundColor: Colors.white,
+                flex: 2,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.cyanAccent,
+                    side: const BorderSide(color: AppTheme.cyanAccent),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
-                  onPressed: yt.resetCompletedBroadcast,
-                  child: const Text(
-                    'Nowa transmisja',
-                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                  icon: const Icon(Icons.copy_rounded, size: 15),
+                  label: const Text(
+                    'Kopiuj',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
                   ),
+                  onPressed: () => _copyWatchUrl(info.watchUrl),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.redLive,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: yt.resetCompletedBroadcast,
+            child: const Text(
+              'Nowa transmisja',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            ),
           ),
         ],
       ),

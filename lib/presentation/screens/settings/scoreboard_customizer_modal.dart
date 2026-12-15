@@ -124,106 +124,111 @@ class _ScoreboardCustomizerModalState extends State<ScoreboardCustomizerModal> {
               ),
               const SizedBox(height: 8),
 
-              // PRZEWIJANA ZAWARTOŚĆ (PODGLĄD 16:9 + KONTROLKI ZGODNE Z PRAWEM FITTSA)
+              // PRZEWIJANA ZAWARTOŚĆ (W POZIOMIE 2 KOLUMNY Z PRZYPIĘTYM PODGLĄDEM, W PIONIE STICKY PODGLĄD)
               Flexible(
-                child: SingleChildScrollView(
-                  physics: const ClampingScrollPhysics(),
-                  child: SafeArea(
-                    top: false,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // 1. PODGLĄD NA ŻYWO (STAŁY 16:9 LIVE PREVIEW OGRANICZONY W PIONIE)
-                        Center(
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxHeight: isLandscape ? 120 : 190,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isWide = constraints.maxWidth >= 640;
+                    final previewCard = Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: isWide ? 200 : 165,
+                        ),
+                        child: AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF090D14),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: Colors.white12),
                             ),
-                            child: AspectRatio(
-                              aspectRatio: 16 / 9,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF090D14),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: Colors.white12),
+                            clipBehavior: Clip.antiAlias,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                const DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [Color(0xFF101929), Color(0xFF090D14)],
+                                    ),
+                                  ),
                                 ),
-                                clipBehavior: Clip.antiAlias,
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    const DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [Color(0xFF101929), Color(0xFF090D14)],
-                                        ),
-                                      ),
+                                Positioned(
+                                  top: 8,
+                                  right: 10,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black54,
+                                      borderRadius: BorderRadius.circular(4),
                                     ),
-                                    Positioned(
-                                      top: 8,
-                                      right: 10,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black54,
-                                          borderRadius: BorderRadius.circular(4),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.remove_red_eye_outlined, size: 10, color: AppTheme.cyanAccent),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          'PODGLĄD 16:9 WYSIWYG',
+                                          style: TextStyle(
+                                            fontSize: 8.5,
+                                            fontWeight: FontWeight.bold,
+                                            letterSpacing: 0.8,
+                                            color: AppTheme.cyanAccent,
+                                          ),
                                         ),
-                                        child: const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(Icons.remove_red_eye_outlined, size: 10, color: AppTheme.cyanAccent),
-                                            SizedBox(width: 4),
-                                            Text(
-                                              'PODGLĄD 16:9 WYSIWYG',
-                                              style: TextStyle(
-                                                fontSize: 8.5,
-                                                fontWeight: FontWeight.bold,
-                                                letterSpacing: 0.8,
-                                                color: AppTheme.cyanAccent,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
+                                      ],
                                     ),
-                                    ScoreboardOverlay(
-                                      session: match.session,
-                                      style: streamer.scoreboardStyle,
-                                      anchorPosition: streamer.scoreboardAnchorPosition,
-                                      showServeIndicator: streamer.showServeIndicator,
-                                      matchDuration: match.matchDuration,
-                                      showMatchClock: match.shouldShowScoreboardClock,
-                                      activeSpecialEvent: match.activeSpecialEvent,
-                                      useThreeLetterAcronyms: streamer.useThreeLetterAcronyms,
-                                    ),
-                                  ],
+                                  ),
                                 ),
-                              ),
+                                ScoreboardOverlay(
+                                  session: match.session,
+                                  style: streamer.scoreboardStyle,
+                                  anchorPosition: streamer.scoreboardAnchorPosition,
+                                  showServeIndicator: streamer.showServeIndicator,
+                                  matchDuration: match.matchDuration,
+                                  showMatchClock: match.shouldShowScoreboardClock,
+                                  activeSpecialEvent: match.activeSpecialEvent,
+                                  useThreeLetterAcronyms: streamer.useThreeLetterAcronyms,
+                                ),
+                              ],
                             ),
                           ),
                         ),
+                      ),
+                    );
 
-                        const SizedBox(height: 14),
-                      // 2. WIZUALNY SELEKTOR 6 POZYCJI KOTWICZENIA (2 WIERSZE × 3 KOLUMNY, MIN 48 DP)
-                      const Text(
-                        'Pozycja Tablicy w Kadrze (6 Stref Kotwiczenia):',
-                        style: TextStyle(
-                          color: AppTheme.textSecondary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
+                    final anchorSection = Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Pozycja Tablicy w Kadrze (6 Stref Kotwiczenia):',
+                          style: TextStyle(
+                            color: AppTheme.textSecondary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      _buildVisualAnchorSelector(
-                        context,
-                        streamer.scoreboardAnchorPosition,
-                        streamer,
-                        p2p,
-                        match,
-                      ),
+                        const SizedBox(height: 8),
+                        _buildVisualAnchorSelector(
+                          context,
+                          streamer.scoreboardAnchorPosition,
+                          streamer,
+                          p2p,
+                          match,
+                        ),
+                      ],
+                    );
 
-                      const SizedBox(height: 16),
+                    final detailsColumn = Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!isWide) ...[
+                          anchorSection,
+                          const SizedBox(height: 16),
+                        ],
 
                       // 2B. WIDOCZNOŚĆ I SKALA NAKŁADKI NA STRUMIENIU
                       SwitchListTile(
@@ -430,11 +435,61 @@ class _ScoreboardCustomizerModalState extends State<ScoreboardCustomizerModal> {
                           _syncOverlayToPhoneA(p2p, streamer, match);
                         },
                       ),
-                    ],
-                  ),
+                      ],
+                    );
+
+                    if (isWide) {
+                      return SafeArea(
+                        top: false,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 44,
+                              child: SingleChildScrollView(
+                                physics: const ClampingScrollPhysics(),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    previewCard,
+                                    const SizedBox(height: 12),
+                                    anchorSection,
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              flex: 56,
+                              child: SingleChildScrollView(
+                                physics: const ClampingScrollPhysics(),
+                                child: detailsColumn,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+
+                    return SafeArea(
+                      top: false,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          previewCard,
+                          const SizedBox(height: 12),
+                          Expanded(
+                            child: SingleChildScrollView(
+                              physics: const ClampingScrollPhysics(),
+                              child: detailsColumn,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ),
-            ),
           ],
           ),
         ),

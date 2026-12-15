@@ -369,14 +369,21 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
         state == AppLifecycleState.inactive) {
       final bridge = NativeStreamBurnerBridge();
       final p2p = context.read<P2PConnectionProvider>();
-      if (bridge.isStreaming ||
+      final yt = _maybeReadYouTube(context);
+      final needsCameraMic =
+          bridge.isStreaming ||
           bridge.isRecording ||
-          p2p.connectionState == CameraConnectionState.connected) {
+          p2p.connectionState == CameraConnectionState.connected;
+      if (needsCameraMic || (yt?.hasOpenBroadcast ?? false)) {
         unawaited(
           PowerGuardService.startBroadcastGuard(
-            withCameraMic: true,
-            title: 'VolleyLive — Transmisja aktywna w tle',
-            subtitle: 'Utrzymywanie kamery, mikrofonu i łączności P2P',
+            withCameraMic: needsCameraMic,
+            title: needsCameraMic
+                ? 'VolleyLive — Transmisja aktywna w tle'
+                : 'VolleyLive — Sesja YouTube Live',
+            subtitle: needsCameraMic
+                ? 'Utrzymywanie kamery, mikrofonu i łączności P2P'
+                : 'Podtrzymywanie aktywnej sesji podczas udostępniania linku',
           ),
         );
       }
@@ -1278,24 +1285,6 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
                   isLocked: camera.settings.isFocusLocked,
                 ),
 
-              // PASEK AKTYWNEJ SESJI YOUTUBE LIVE (KROKI 4 -> 5 -> 6 -> 7)
-              Positioned(
-                top: MediaQuery.paddingOf(context).top + 58,
-                left: 8,
-                right: 8,
-                child: YouTubeLiveSessionBanner(
-                  isStreamLive:
-                      streamer.streamingState == StreamingState.live ||
-                      streamer.streamingState == StreamingState.connecting ||
-                      streamer.streamingState == StreamingState.reconnecting,
-                  compact: true,
-                  onStartOrResumeStream: () =>
-                      _onToggleLiveTransmission(context, camera),
-                  onStopStreamOnly: () =>
-                      _onToggleLiveTransmission(context, camera),
-                ),
-              ),
-
               // DEDYKOWANY WIDGET WYPALANIA DO STRUMIENIA WIDEO (NATIVE STREAM BURNER)
               // Karta tablicy wynikowej o proporcjach ~2.8:1 renderowana do tekstury OpenGL
               Positioned(
@@ -1390,21 +1379,169 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
                 _buildSoloScoreHudOverlay(context, match, isLandscape),
 
               // =============================================================
-              // WARSTWA 3: GŁÓWNY SZKIELET HUD (TOP BAR + BOCZNE KONTROLKI + DOLNE MENU)
+              // WARSTWA 3 + 4: ZUNIFIKOWANA GÓRNA KOLUMNA HUD I BANERÓW (BEZ NAKŁADANIA)
               // =============================================================
-              // 3A. GÓRNY PAS HUD TELEMETRII (SYSTEM MENU, TRYBY, STATUSY, BITRATE, FPS, BATERIA)
-              if (camera.settings.isHudVisible)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: SafeArea(
-                    bottom: false,
-                    left: true,
-                    right: true,
-                    child: _buildTopTelemetryBar(camera, isLandscape),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: SafeArea(
+                  bottom: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (camera.settings.isHudVisible)
+                        _buildTopTelemetryBar(camera, isLandscape),
+                      YouTubeLiveSessionBanner(
+                        isStreamLive:
+                            streamer.streamingState == StreamingState.live ||
+                            streamer.streamingState == StreamingState.connecting ||
+                            streamer.streamingState == StreamingState.reconnecting,
+                        compact: true,
+                        onStartOrResumeStream: () =>
+                            _onToggleLiveTransmission(context, camera),
+                        onStopStreamOnly: () =>
+                            _onToggleLiveTransmission(context, camera),
+                      ),
+                      if (streamer.isAudioMuted)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: InkWell(
+                              onTap: () {
+                                HapticFeedback.heavyImpact();
+                                streamer.toggleAudioMuted(false);
+                                _emitPhoneAStatusSync(force: true);
+                              },
+                              borderRadius: BorderRadius.circular(16),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.redLive.withValues(alpha: 0.9),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.75),
+                                  ),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.mic_off_rounded,
+                                      color: Colors.white,
+                                      size: 14,
+                                    ),
+                                    SizedBox(width: 5),
+                                    Text(
+                                      'MIKROFON WYCISZONY',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 0.3,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (camera.connectionState == CameraConnectionState.reconnecting)
+                        RecoveryBanner(
+                          connectionState: camera.connectionState,
+                          isMasterRecordingActive: camera.recordingState == RecordingState.recording,
+                          onManualReconnect: () => camera.connectToScorer(camera.pairedHostCode),
+                        ),
+                      if (p2p.isSinglePhoneMode)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF161F2E),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppTheme.cyanAccent, width: 1.5),
+                              boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)],
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.info_outline, color: AppTheme.cyanAccent, size: 20),
+                                const SizedBox(width: 10),
+                                const Expanded(
+                                  child: Text(
+                                    'Aktywny tryb Solo (1 Telefon). Ekran Phone A służy jako nadajnik w trybie Dual.',
+                                    style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                ElevatedButton(
+                                  onPressed: () => context.go(AppRouter.scorerRoute),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppTheme.cyanAccent,
+                                    foregroundColor: Colors.black,
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    minimumSize: const Size(0, 32),
+                                  ),
+                                  child: const Text('DO SĘDZIEGO', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (!_isBatteryOptIgnored && !_dismissedBatteryBanner && !p2p.isSinglePhoneMode)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1F160A),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppTheme.amberAccent, width: 1.3),
+                              boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)],
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.battery_alert, color: AppTheme.amberAccent, size: 18),
+                                const SizedBox(width: 8),
+                                const Expanded(
+                                  child: Text(
+                                    'Optymalizacja baterii może przerwać 2,5h transmisję. Ustaw „Bez ograniczeń”.',
+                                    style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                ElevatedButton(
+                                  onPressed: () => unawaited(PowerGuardService.openBatteryOptimizationSettings()),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppTheme.amberAccent,
+                                    foregroundColor: Colors.black,
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    minimumSize: const Size(0, 30),
+                                  ),
+                                  child: const Text('USTAWIENIA', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w900)),
+                                ),
+                                const SizedBox(width: 4),
+                                InkWell(
+                                  onTap: () => setState(() => _dismissedBatteryBanner = true),
+                                  child: const Padding(
+                                    padding: EdgeInsets.all(4),
+                                    child: Icon(Icons.close, color: Colors.white54, size: 16),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
+              ),
 
               // 3B. BOCZNY PANEL STEROWANIA KAMERĄ (ZOOM, EV, FOCUS, CZYSTY KADR)
               // Odseparowany bezpiecznymi marginesami pionowymi od Top Bara i Bottom Bara.
@@ -1426,172 +1563,6 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
                     left: true,
                     right: true,
                     child: _buildBottomControlBar(context, camera, streamer, isLandscape),
-                  ),
-                ),
-
-              // =============================================================
-              // WARSTWA 4: BANERY ALARMOWE I INFORMACYJNE (NAJWYŻSZY PRIORYTET WIDOCZNOŚCI)
-              // =============================================================
-              if (streamer.isAudioMuted)
-                Positioned(
-                  top: isLandscape ? 48 : 88,
-                  left: 16,
-                  child: SafeArea(
-                    bottom: false,
-                    child: InkWell(
-                      onTap: () {
-                        HapticFeedback.heavyImpact();
-                        streamer.toggleAudioMuted(false);
-                        _emitPhoneAStatusSync(force: true);
-                      },
-                      borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppTheme.redLive.withValues(alpha: 0.9),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.75),
-                          ),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.mic_off_rounded,
-                              color: Colors.white,
-                              size: 14,
-                            ),
-                            SizedBox(width: 5),
-                            Text(
-                              'MIKROFON WYCISZONY',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-
-              if (camera.connectionState == CameraConnectionState.reconnecting)
-                Positioned(
-                  top: isLandscape ? 52 : 88,
-                  left: 0,
-                  right: 0,
-                  child: SafeArea(
-                    bottom: false,
-                    left: true,
-                    right: true,
-                    child: RecoveryBanner(
-                      connectionState: camera.connectionState,
-                      isMasterRecordingActive: camera.recordingState == RecordingState.recording,
-                      onManualReconnect: () => camera.connectToScorer(camera.pairedHostCode),
-                    ),
-                  ),
-                ),
-
-              if (p2p.isSinglePhoneMode)
-                Positioned(
-                  top: isLandscape ? 52 : 88,
-                  left: 16,
-                  right: 16,
-                  child: SafeArea(
-                    bottom: false,
-                    left: true,
-                    right: true,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF161F2E),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppTheme.cyanAccent, width: 1.5),
-                        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)],
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.info_outline, color: AppTheme.cyanAccent, size: 20),
-                          const SizedBox(width: 10),
-                          const Expanded(
-                            child: Text(
-                              'Aktywny tryb Solo (1 Telefon). Ekran Phone A służy jako nadajnik w trybie Dual.',
-                              style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          ElevatedButton(
-                            onPressed: () => context.go(AppRouter.scorerRoute),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.cyanAccent,
-                              foregroundColor: Colors.black,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              minimumSize: const Size(0, 32),
-                            ),
-                            child: const Text('DO SĘDZIEGO', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-
-              if (!_isBatteryOptIgnored && !_dismissedBatteryBanner && !p2p.isSinglePhoneMode)
-                Positioned(
-                  top: isLandscape ? 52 : 88,
-                  left: 16,
-                  right: 16,
-                  child: SafeArea(
-                    bottom: false,
-                    left: true,
-                    right: true,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1F160A),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppTheme.amberAccent, width: 1.3),
-                        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)],
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.battery_alert, color: AppTheme.amberAccent, size: 18),
-                          const SizedBox(width: 8),
-                          const Expanded(
-                            child: Text(
-                              'Optymalizacja baterii może przerwać 2,5h transmisję. Ustaw „Bez ograniczeń”.',
-                              style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          ElevatedButton(
-                            onPressed: () => unawaited(PowerGuardService.openBatteryOptimizationSettings()),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.amberAccent,
-                              foregroundColor: Colors.black,
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              minimumSize: const Size(0, 30),
-                            ),
-                            child: const Text('USTAWIENIA', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w900)),
-                          ),
-                          const SizedBox(width: 4),
-                          InkWell(
-                            onTap: () => setState(() => _dismissedBatteryBanner = true),
-                            child: const Padding(
-                              padding: EdgeInsets.all(4),
-                              child: Icon(Icons.close, color: Colors.white54, size: 16),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   ),
                 ),
 
@@ -2713,8 +2684,11 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
     }
 
     // UKŁAD POZIOMY (LANDSCAPE)
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompactWidth = constraints.maxWidth < 720;
+        return Container(
+      padding: EdgeInsets.symmetric(horizontal: isCompactWidth ? 10 : 20, vertical: 10),
       decoration: const BoxDecoration(
         color: Color(0xEE141923),
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -2868,20 +2842,29 @@ class _PhoneACameraScreenState extends State<PhoneACameraScreen>
           // PRZYCISK TRYBU STATYWU (BLOKADA DOTYKU + PRZYCIEMNIENIE EKRANU)
           Tooltip(
             message: 'Tryb statywu: blokuje dotyk i przyciemnia ekran podczas 2,5h transmisji',
-            child: ElevatedButton.icon(
-              onPressed: () => camera.toggleTripodLock(),
-              icon: const Icon(Icons.brightness_2, size: 14),
-              label: const Text('STATYW', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.surfaceCard,
-                foregroundColor: AppTheme.cyanAccent,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                minimumSize: const Size(60, 36),
-              ),
-            ),
+            child: isCompactWidth
+                ? _buildQuickIconButton(
+                    icon: Icons.brightness_2,
+                    color: AppTheme.cyanAccent,
+                    tooltip: 'Tryb statywu',
+                    onTap: () => camera.toggleTripodLock(),
+                  )
+                : ElevatedButton.icon(
+                    onPressed: () => camera.toggleTripodLock(),
+                    icon: const Icon(Icons.brightness_2, size: 14),
+                    label: const Text('STATYW', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.surfaceCard,
+                      foregroundColor: AppTheme.cyanAccent,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      minimumSize: const Size(60, 36),
+                    ),
+                  ),
           ),
         ],
       ),
+    );
+      },
     );
   }
 

@@ -40,119 +40,14 @@ class VideoSettingsModal extends StatelessWidget {
       ),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       child: SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // UCHWYT DOLNEGO ARKUSZA
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 16),
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 640;
 
-              // NAGŁÓWEK
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Expanded(
-                    child: Row(
-                      children: [
-                        Icon(Icons.video_settings, color: AppTheme.cyanAccent, size: 24),
-                        SizedBox(width: 10),
-                        Flexible(
-                          child: Text(
-                            'Konfiguracja Wideo i Transmisji',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white60),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Dostosuj rodzaj nagrywania, jakość kodowania oraz przepustowość transmisji na żywo.',
-                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-              ),
-              const SizedBox(height: 14),
-
-              // SZYBKI DOSTĘP: KONFIGURACJA TRANSMISJI RTMP / YOUTUBE
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppTheme.amberAccent.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppTheme.amberAccent.withValues(alpha: 0.35)),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: AppTheme.amberAccent.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.stream, color: AppTheme.amberAccent, size: 20),
-                    ),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Transmisja RTMP / YouTube Live',
-                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.white),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Klucze platform, adresy URL i parametry enkodera',
-                            style: TextStyle(fontSize: 10, color: AppTheme.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    ElevatedButton(
-                      onPressed: () {
-                        showModalBottomSheet(
-                          context: context,
-                          isScrollControlled: true,
-                          useRootNavigator: true,
-                          backgroundColor: Colors.transparent,
-                          builder: (_) => const StreamSettingsModal(),
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.amberAccent,
-                        foregroundColor: Colors.black,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        minimumSize: const Size(60, 34),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      ),
-                      child: const Text('USTAW', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900)),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-
+            final leftColumn = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
               // SEKCJA 0A: PREDEFINIOWANE PROFILE NAGRYWANIA MECZU
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -517,66 +412,33 @@ class VideoSettingsModal extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
                   color: AppTheme.surfaceCard,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Colors.white10),
                 ),
-                child: Column(
+                child: Row(
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.sd_storage_outlined, size: 14, color: AppTheme.amberAccent),
-                            SizedBox(width: 6),
-                            Text('Estymacja rozmiaru pliku:', style: TextStyle(fontSize: 11, color: Colors.white70)),
-                          ],
-                        ),
-                        Text(
-                          '~${((settings.bitrateMbps * 3600) / (8 * 1024)).toStringAsFixed(2)} GB / godz.',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.amberAccent),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.sports_volleyball, size: 14, color: AppTheme.cyanAccent),
-                            SizedBox(width: 6),
-                            Text('Typowy mecz (2 godz.):', style: TextStyle(fontSize: 11, color: Colors.white70)),
-                          ],
-                        ),
-                        Text(
-                          '~${((settings.bitrateMbps * 7200) / (8 * 1024)).toStringAsFixed(1)} GB',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.cyanAccent),
-                        ),
-                      ],
-                    ),
-                    const Divider(color: Colors.white10, height: 16),
-                    const Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.info_outline, size: 13, color: Colors.white54),
-                        SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'Wskazówka: Przy małej ilości miejsca obniż rozdzielczość do 720p i bitrate do 3–4 Mbps, co pozwoli zaoszczędzić ponad 60% miejsca zachowując dobrą płynność analizy.',
-                            style: TextStyle(fontSize: 10, color: AppTheme.textSecondary),
-                          ),
-                        ),
-                      ],
+                    const Icon(Icons.sd_storage_outlined, size: 14, color: AppTheme.amberAccent),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '~${((settings.bitrateMbps * 3600) / (8 * 1024)).toStringAsFixed(2)} GB/h  •  Mecz 2h: ~${((settings.bitrateMbps * 7200) / (8 * 1024)).toStringAsFixed(1)} GB',
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.amberAccent),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
+              ],
+            );
 
+            final rightColumn = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
               // SEKCJA 3B: ZDALNA OPTYKA KAMERY (OBIEKTYW, ZOOM, EKSPOZYCJA, FOKUS)
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -874,30 +736,149 @@ class VideoSettingsModal extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
+              ],
+            );
 
-              // PRZYCISK ZAMKNIĘCIA I ZATWIERDZENIA
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () {
-                    _syncToPhoneA(p2p, camera);
-                    Navigator.of(context).pop();
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.cyanAccent,
-                    foregroundColor: Colors.black,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            return SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
                   ),
-                  child: const Text(
-                    'ZASTOSUJ USTAWIENIA',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Expanded(
+                        child: Row(
+                          children: [
+                            Icon(Icons.video_settings, color: AppTheme.cyanAccent, size: 22),
+                            SizedBox(width: 10),
+                            Flexible(
+                              child: Text(
+                                'Konfiguracja Wideo i Transmisji',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close, color: Colors.white60),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ],
                   ),
-                ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.amberAccent.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppTheme.amberAccent.withValues(alpha: 0.35)),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: AppTheme.amberAccent.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(Icons.stream, color: AppTheme.amberAccent, size: 18),
+                        ),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Transmisja RTMP / YouTube Live',
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.white),
+                              ),
+                              Text(
+                                'Klucze platform, adresy URL i parametry enkodera',
+                                style: TextStyle(fontSize: 10, color: AppTheme.textSecondary),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        ElevatedButton(
+                          onPressed: () {
+                            showModalBottomSheet(
+                              context: context,
+                              isScrollControlled: true,
+                              useRootNavigator: true,
+                              backgroundColor: Colors.transparent,
+                              builder: (_) => const StreamSettingsModal(canStartStreamDirectly: false),
+                            );
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.amberAccent,
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            minimumSize: const Size(60, 34),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                          child: const Text('USTAW', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  if (isWide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: leftColumn),
+                        const SizedBox(width: 16),
+                        Expanded(child: rightColumn),
+                      ],
+                    )
+                  else ...[
+                    leftColumn,
+                    const SizedBox(height: 16),
+                    rightColumn,
+                  ],
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        _syncToPhoneA(p2p, camera);
+                        Navigator.of(context).pop();
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.cyanAccent,
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: const Text(
+                        'ZASTOSUJ USTAWIENIA',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );

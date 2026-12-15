@@ -207,20 +207,19 @@ class ScoreboardOverlay extends StatelessWidget {
         final maxLeft = (offsetX + videoW - cardW) > minLeft
             ? (offsetX + videoW - cardW)
             : minLeft;
-        final double minTop = isTopAnchor
+        final maxTop = (offsetY + videoH - cardH).clamp(offsetY, double.infinity);
+        final double rawMinTop = isTopAnchor
             ? (isPortraitVideo && topOffset > 0.0
                 ? topOffset
                 : (offsetY > topOffset ? offsetY : topOffset))
             : offsetY;
-        final maxTop = (offsetY + videoH - cardH) > minTop
-            ? (offsetY + videoH - cardH)
-            : minTop;
+        final minTop = rawMinTop.clamp(offsetY, maxTop);
         left = left.clamp(minLeft, maxLeft);
         top = top.clamp(minTop, maxTop);
 
         return Stack(
           fit: StackFit.expand,
-          clipBehavior: Clip.none,
+          clipBehavior: Clip.hardEdge,
           children: [
             Positioned(
               left: left,
@@ -758,9 +757,9 @@ class ScoreboardOverlay extends StatelessWidget {
       ),
       child: Row(
         children: [
-          // STREFA 1 (LEWA, STAŁA SZEROKOŚĆ ~105px): BRANDING LUB BANER SPECJALNY
-          SizedBox(
-            width: 105.0 * scale,
+          // STREFA 1 (LEWA): BRANDING LUB BANER SPECJALNY
+          Flexible(
+            flex: 3,
             child: Align(
               alignment: Alignment.centerLeft,
               child: hasBanner

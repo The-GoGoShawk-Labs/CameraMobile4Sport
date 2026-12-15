@@ -90,12 +90,15 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
           gradient: AppTheme.backgroundGradient,
         ),
         child: SafeArea(
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 640;
+              return SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                 // GÓRNY PASEK BADGE: PWA & TRYB SYSTEMU
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -553,8 +556,13 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
                   const SizedBox(height: 18),
                 ],
 
-                // DEDYKOWANA KARTA: TRYB JEDNEGO SMARTFONA (ALL-IN-ONE)
-                Container(
+                // DEDYKOWANA KARTA: TRYB JEDNEGO SMARTFONA (ALL-IN-ONE) + TRYB DUAL (2 KOLUMNY W POZIOMIE)
+                Builder(
+                  builder: (context) {
+                    final soloColumn = Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: [
@@ -914,31 +922,37 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
                     ],
                   ),
                 ),
+                      ],
+                    );
 
-                const SizedBox(height: 22),
-
-                // SEPARATOR: TRYB DWÓCH SMARTFONÓW
-                const Row(
-                  children: [
-                    Expanded(child: Divider(color: Colors.white24)),
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 8),
-                      child: Text(
-                        'TRYB DWÓCH SMARTFONÓW (P2P)',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.textSecondary,
-                          letterSpacing: 0.5,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Expanded(child: Divider(color: Colors.white24)),
-                  ],
-                ),
-                const SizedBox(height: 14),
+                    final dualColumn = Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!isWide) ...[
+                          const SizedBox(height: 22),
+                          // SEPARATOR: TRYB DWÓCH SMARTFONÓW
+                          const Row(
+                            children: [
+                              Expanded(child: Divider(color: Colors.white24)),
+                              Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 8),
+                                child: Text(
+                                  'TRYB DWÓCH SMARTFONÓW (P2P)',
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.textSecondary,
+                                    letterSpacing: 0.5,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Expanded(child: Divider(color: Colors.white24)),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                        ],
 
                 // KARTA: PHONE B (SCORER & REŻYSERKA)
                 _buildRoleCard(
@@ -989,7 +1003,28 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
                   },
                 ),
 
-                const SizedBox(height: 20),
+                const SizedBox(height: 14),
+                      ],
+                    );
+
+                    if (isWide) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 48, child: soloColumn),
+                          const SizedBox(width: 16),
+                          Expanded(flex: 52, child: dualColumn),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [soloColumn, dualColumn],
+                    );
+                  },
+                ),
+
+                const SizedBox(height: 16),
 
                 // DIAGNOSTYKA SYSTEMU
                 GlassCard(
@@ -1021,6 +1056,8 @@ class _ModeSelectScreenState extends State<ModeSelectScreen> {
                 ),
               ],
             ),
+          );
+            },
           ),
         ),
       ),
