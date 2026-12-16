@@ -32,7 +32,7 @@
 
 ```powershell
 # 1. Klonowanie repozytorium i instalacja zależności
-git clone https://github.com/The-GoShawk-Labs/CameraMobile4Sport.git
+git clone https://github.com/The-GoGoShawk-Labs/CameraMobile4Sport.git
 cd CameraMobile4Sport
 flutter pub get
 

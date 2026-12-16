@@ -26,7 +26,7 @@ flutter doctor -v
 ## 2. Klonowanie i instalacja zależności
 
 ```powershell
-git clone https://github.com/The-GoShawk-Labs/CameraMobile4Sport.git
+git clone https://github.com/The-GoGoShawk-Labs/CameraMobile4Sport.git
 cd CameraMobile4Sport
 flutter pub get
 ```
